@@ -113,7 +113,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
 
         CurrentStepNumber += 1;
         BoardState = result.NewBoardState;
-        _turnHistory.Add(TurnHistory.Record(Id, CurrentStepNumber, playerId, action));
+        _turnHistory.Add(Entities.TurnHistory.Record(Id, CurrentStepNumber, playerId, action));
 
         if (result.IsFinished)
         {

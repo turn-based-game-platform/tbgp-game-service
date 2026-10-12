@@ -27,10 +27,12 @@ public sealed class StubGameProcessor : IGameProcessor
 
     private static Guid NextParticipant(IReadOnlyList<Guid> participantIds, Guid current)
     {
-        var index = participantIds.IndexOf(current);
-        if (index < 0)
-            return participantIds[0];
+        for (var i = 0; i < participantIds.Count; i++)
+        {
+            if (participantIds[i] == current)
+                return participantIds[(i + 1) % participantIds.Count];
+        }
 
-        return participantIds[(index + 1) % participantIds.Count];
+        return participantIds[0];
     }
 }
