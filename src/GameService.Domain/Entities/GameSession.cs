@@ -26,6 +26,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     public Guid? CurrentTurnParticipantId { get; private set; }
     public int CurrentStepNumber { get; private set; }
     public string BoardState { get; private set; } = "{}";
+    public string ConfigJson { get; private set; } = "{}";
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime? FinishedAtUtc { get; private set; }
 
@@ -41,11 +42,12 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
 
     private GameSession() { }
 
-    private GameSession(Guid id, GameSessionOriginType originType, Guid originId, string gameType) : base(id)
+    private GameSession(Guid id, GameSessionOriginType originType, Guid originId, string gameType, string configJson) : base(id)
     {
         OriginType = originType;
         OriginId = originId;
         GameType = gameType;
+        ConfigJson = configJson;
         CreatedAtUtc = DateTime.UtcNow;
     }
 
@@ -56,10 +58,11 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     public static GameSession CreateFromInvite(
         Guid inviteId,
         string gameType,
+        string configJson,
         Guid inviterId,
         Guid inviteeId)
     {
-        var session = new GameSession(GuidV7.NewGuid(), GameSessionOriginType.Invite, inviteId, gameType);
+        var session = new GameSession(GuidV7.NewGuid(), GameSessionOriginType.Invite, inviteId, gameType, configJson);
         session.AddParticipant(inviterId, 0);
         session.AddParticipant(inviteeId, 1);
         session.Start();
@@ -99,7 +102,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
 
         var state = new GameState(
             Id, GameType, _participants.Select(p => p.PlayerId).ToList(),
-            playerId, CurrentStepNumber, BoardState);
+            playerId, CurrentStepNumber, BoardState, ConfigJson);
 
         TurnResult result;
         try
@@ -125,7 +128,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
         }
 
         AddDomainEvent(new GameTurnMadeDomainEvent(
-            Id, CurrentStepNumber, playerId, action.ToString(),
+            Id, CurrentStepNumber, playerId, action.Type,
             CurrentTurnParticipantId ?? playerId));
 
         return Result.Success();

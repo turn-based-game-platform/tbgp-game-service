@@ -12,7 +12,8 @@ public sealed class TurnHistory : Entity<Guid>
     public Guid GameSessionId { get; private set; }
     public int StepNumber { get; private set; }
     public Guid ActedByParticipantId { get; private set; }
-    public TurnAction Action { get; private set; }
+    public string ActionType { get; private set; } = null!;
+    public string? ActionPayload { get; private set; }
     public bool IsSuperseded { get; private set; }
     public DateTime OccurredAtUtc { get; private set; }
 
@@ -23,7 +24,8 @@ public sealed class TurnHistory : Entity<Guid>
         GameSessionId = gameSessionId;
         StepNumber = stepNumber;
         ActedByParticipantId = actedByParticipantId;
-        Action = action;
+        ActionType = action.Type;
+        ActionPayload = action.Payload;
         OccurredAtUtc = DateTime.UtcNow;
     }
 

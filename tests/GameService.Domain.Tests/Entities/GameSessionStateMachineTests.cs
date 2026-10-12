@@ -15,7 +15,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void CreateFromInvite_ShouldStartInProgress_WithInviterFirst()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, InviterId, InviteeId);
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
 
         session.Status.Should().Be(GameSessionStatus.InProgress);
         session.CurrentTurnParticipantId.Should().Be(InviterId);
@@ -26,7 +26,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void EndTurn_ShouldSwitchToNextParticipant_RoundRobin()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, InviterId, InviteeId);
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
 
         var result = session.MakeTurn(_processor, InviterId, TurnAction.EndTurn);
 
@@ -38,7 +38,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void EndTurn_ShouldWrapBackToFirstParticipant()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, InviterId, InviteeId);
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
 
         session.MakeTurn(_processor, InviterId, TurnAction.EndTurn);
         session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn);
@@ -50,7 +50,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void MakeTurn_NotYourTurn_ShouldFail()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, InviterId, InviteeId);
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
 
         var result = session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn);
 
@@ -61,7 +61,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void Finish_ShouldTransitionToFinished()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, InviterId, InviteeId);
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
 
         var result = session.MakeTurn(_processor, InviterId, TurnAction.Finish);
 
@@ -73,7 +73,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void MakeTurn_AfterFinish_ShouldFail()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, InviterId, InviteeId);
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
         session.MakeTurn(_processor, InviterId, TurnAction.Finish);
 
         var result = session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn);
@@ -85,7 +85,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void ForceFinish_ShouldTransitionToFinished()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, InviterId, InviteeId);
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
 
         var result = session.ForceFinish(Guid.CreateVersion7());
 
@@ -96,7 +96,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void RollbackTo_ShouldRestoreStep_AndMarkSuperseded()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, InviterId, InviteeId);
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
         session.MakeTurn(_processor, InviterId, TurnAction.EndTurn); // step 1
         session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn); // step 2
 
@@ -110,7 +110,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void RollbackTo_InvalidStep_ShouldFail()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, InviterId, InviteeId);
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
 
         var result = session.RollbackTo(5);
 

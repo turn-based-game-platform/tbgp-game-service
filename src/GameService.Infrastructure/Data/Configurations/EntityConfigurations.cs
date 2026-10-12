@@ -18,6 +18,7 @@ public sealed class GameSessionConfiguration : IEntityTypeConfiguration<GameSess
         builder.Property(x => x.CurrentTurnParticipantId);
         builder.Property(x => x.CurrentStepNumber).IsRequired();
         builder.Property(x => x.BoardState).IsRequired().HasColumnType("jsonb").HasDefaultValue("{}");
+        builder.Property(x => x.ConfigJson).IsRequired().HasColumnType("jsonb").HasDefaultValue("{}");
         builder.Property(x => x.CreatedAtUtc).IsRequired();
         builder.Property(x => x.FinishedAtUtc);
         builder.Property(x => x.CreatedBy).HasMaxLength(100);
@@ -56,7 +57,8 @@ public sealed class TurnHistoryConfiguration : IEntityTypeConfiguration<TurnHist
         builder.Property(x => x.GameSessionId).IsRequired();
         builder.Property(x => x.StepNumber).IsRequired();
         builder.Property(x => x.ActedByParticipantId).IsRequired();
-        builder.Property(x => x.Action).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.ActionType).IsRequired().HasMaxLength(20);
+        builder.Property(x => x.ActionPayload).HasColumnType("jsonb");
         builder.Property(x => x.IsSuperseded).IsRequired();
         builder.Property(x => x.OccurredAtUtc).IsRequired();
         builder.HasIndex(x => x.GameSessionId);

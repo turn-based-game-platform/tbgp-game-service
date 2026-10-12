@@ -49,7 +49,8 @@ public sealed record TurnHistoryDto
     public Guid Id { get; init; }
     public int StepNumber { get; init; }
     public Guid ActedByParticipantId { get; init; }
-    public string Action { get; init; } = null!;
+    public string ActionType { get; init; } = null!;
+    public string? ActionPayload { get; init; }
     public bool IsSuperseded { get; init; }
     public DateTime OccurredAtUtc { get; init; }
 
@@ -58,7 +59,8 @@ public sealed record TurnHistoryDto
         Id = entity.Id,
         StepNumber = entity.StepNumber,
         ActedByParticipantId = entity.ActedByParticipantId,
-        Action = entity.Action.ToString(),
+        ActionType = entity.ActionType,
+        ActionPayload = entity.ActionPayload,
         IsSuperseded = entity.IsSuperseded,
         OccurredAtUtc = entity.OccurredAtUtc
     };

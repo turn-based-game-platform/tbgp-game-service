@@ -54,13 +54,14 @@ public static class GameEndpoints
         {
             "EndTurn" => TurnAction.EndTurn,
             "Finish" => TurnAction.Finish,
-            _ => (TurnAction?)null
+            "Move" => TurnAction.Move(request.Payload ?? "{}"),
+            _ => null
         };
 
         if (action is null)
-            return Results.BadRequest(new { error = "Action must be 'EndTurn' or 'Finish'." });
+            return Results.BadRequest(new { error = "Action must be 'EndTurn', 'Finish' or 'Move'." });
 
-        var result = await mediator.Send(new MakeTurnCommand(id, userId, action.Value), ct);
+        var result = await mediator.Send(new MakeTurnCommand(id, userId, action), ct);
         return result.IsSuccess ? Results.Ok() : Results.Conflict(result.Errors);
     }
 
@@ -92,5 +93,5 @@ public static class GameEndpoints
     }
 }
 
-public sealed record MakeTurnRequest(string Action);
+public sealed record MakeTurnRequest(string Action, string? Payload = null);
 public sealed record RollbackRequest(int TargetStepNumber);

@@ -81,8 +81,7 @@ public sealed class PlayGameScenario
         var inviteeId = Guid.CreateVersion7();
 
         // Create session (as InviteAcceptedConsumer would).
-        var session = GameSession.CreateFromInvite(
-            Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, inviterId, inviteeId);
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", inviterId, inviteeId);
         await repo.AddAsync(session, CancellationToken.None);
         await db.SaveChangesAsync();
 
@@ -117,8 +116,7 @@ public sealed class PlayGameScenario
         var inviterId = Guid.CreateVersion7();
         var inviteeId = Guid.CreateVersion7();
 
-        var session = GameSession.CreateFromInvite(
-            Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, inviterId, inviteeId);
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", inviterId, inviteeId);
         await repo.AddAsync(session, CancellationToken.None);
         await db.SaveChangesAsync();
 

@@ -12,4 +12,5 @@ public sealed record GameState(
     IReadOnlyList<Guid> ParticipantIds,
     Guid CurrentTurnParticipantId,
     int CurrentStepNumber,
-    string BoardState);
+    string BoardState,
+    string ConfigJson);

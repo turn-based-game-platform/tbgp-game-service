@@ -15,12 +15,12 @@ public sealed class StubGameProcessor : IGameProcessor
 
     public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId)
     {
-        if (action == TurnAction.Finish)
+        if (action.Type == TurnAction.Finish.Type)
         {
             return new TurnResult(playerId, IsFinished: true, NewBoardState: state.BoardState);
         }
 
-        // EndTurn: round-robin to the next participant. Board state is unchanged.
+        // EndTurn (or any other action): round-robin to the next participant.
         var next = NextParticipant(state.ParticipantIds, playerId);
         return new TurnResult(next, IsFinished: false, NewBoardState: state.BoardState);
     }
