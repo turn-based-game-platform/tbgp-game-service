@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Platform.Shared.Infrastructure;
 using Platform.Shared.Infrastructure.Persistence;
@@ -13,8 +14,11 @@ namespace TurnBasedGame.GameService.Infrastructure;
 
 public static class ServiceCollectionExtensions
 {
-    public static IServiceCollection AddGameInfrastructure(this IServiceCollection services, string connectionString)
+    public static IServiceCollection AddGameInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
+        var connectionString = configuration.GetConnectionString("Default")
+            ?? throw new InvalidOperationException("Connection string 'Default' is required.");
+
         services.AddPlatformDbContext<GameDbContext>(connectionString);
         services.AddPlatformInfrastructure();
         services.AddScoped<IDomainEventMapper, GameDomainEventMapper>();

@@ -1,4 +1,5 @@
 using MassTransit;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Platform.Shared.Contracts.ChatService;
 using Platform.Shared.Contracts.GameService;
@@ -17,8 +18,10 @@ public static class MessagingServiceCollectionExtensions
     /// </summary>
     public static IServiceCollection AddGameMessaging(
         this IServiceCollection services,
-        string kafkaBootstrapServers)
+        IConfiguration configuration)
     {
+        var kafkaBootstrapServers = configuration["Kafka:BootstrapServers"] ?? "localhost:9092";
+
         services.AddPlatformMassTransit<GameDbContext>(
             kafkaBootstrapServers,
             "game-service",
