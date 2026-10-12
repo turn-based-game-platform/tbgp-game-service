@@ -13,7 +13,7 @@ public sealed record GameSessionDto
     public int CurrentStepNumber { get; init; }
     public DateTime CreatedAtUtc { get; init; }
     public DateTime? FinishedAtUtc { get; init; }
-    public IReadOnlyList<SessionParticipantDto> Participants { get; init; } = [];
+    public IReadOnlyList<GameSessionPlayerDto> Participants { get; init; } = [];
 
     public static GameSessionDto FromEntity(GameSession entity) => new()
     {
@@ -26,17 +26,17 @@ public sealed record GameSessionDto
         CurrentStepNumber = entity.CurrentStepNumber,
         CreatedAtUtc = entity.CreatedAtUtc,
         FinishedAtUtc = entity.FinishedAtUtc,
-        Participants = entity.Participants.Select(SessionParticipantDto.FromEntity).ToList()
+        Participants = entity.Participants.Select(GameSessionPlayerDto.FromEntity).ToList()
     };
 }
 
-public sealed record SessionParticipantDto
+public sealed record GameSessionPlayerDto
 {
     public Guid Id { get; init; }
     public Guid PlayerId { get; init; }
     public int TurnOrder { get; init; }
 
-    public static SessionParticipantDto FromEntity(SessionParticipant entity) => new()
+    public static GameSessionPlayerDto FromEntity(GameSessionPlayer entity) => new()
     {
         Id = entity.Id,
         PlayerId = entity.PlayerId,

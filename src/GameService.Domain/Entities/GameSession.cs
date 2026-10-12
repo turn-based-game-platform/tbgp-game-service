@@ -15,7 +15,7 @@ namespace TurnBasedGame.GameService.Domain.Entities;
 /// </summary>
 public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditable
 {
-    private readonly List<SessionParticipant> _participants = [];
+    private readonly List<GameSessionPlayer> _participants = [];
     private readonly List<TurnHistory> _turnHistory = [];
     private readonly List<SessionStateHistory> _stateHistory = [];
 
@@ -36,7 +36,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     public DateTime UpdatedAtUtc { get; set; }
     public string? UpdatedBy { get; set; }
 
-    public IReadOnlyCollection<SessionParticipant> Participants => _participants.AsReadOnly();
+    public IReadOnlyCollection<GameSessionPlayer> Participants => _participants.AsReadOnly();
     public IReadOnlyCollection<TurnHistory> TurnHistory => _turnHistory.AsReadOnly();
     public IReadOnlyCollection<SessionStateHistory> StateHistory => _stateHistory.AsReadOnly();
 
@@ -71,7 +71,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
 
     private void AddParticipant(Guid playerId, int turnOrder)
     {
-        _participants.Add(SessionParticipant.Create(Id, playerId, turnOrder));
+        _participants.Add(GameSessionPlayer.Create(Id, playerId, turnOrder));
     }
 
     private void Start()

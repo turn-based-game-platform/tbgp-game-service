@@ -32,11 +32,11 @@ public sealed class GameSessionConfiguration : IEntityTypeConfiguration<GameSess
     }
 }
 
-public sealed class SessionParticipantConfiguration : IEntityTypeConfiguration<SessionParticipant>
+public sealed class GameSessionPlayerConfiguration : IEntityTypeConfiguration<GameSessionPlayer>
 {
-    public void Configure(EntityTypeBuilder<SessionParticipant> builder)
+    public void Configure(EntityTypeBuilder<GameSessionPlayer> builder)
     {
-        builder.ToTable("session_participants");
+        builder.ToTable("game_session_players");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
         builder.Property(x => x.GameSessionId).IsRequired().HasColumnName("game_session_id");

@@ -7,7 +7,7 @@ namespace TurnBasedGame.GameService.Infrastructure.Data;
 public sealed class GameDbContext : DbContext
 {
     public DbSet<GameSession> GameSessions => Set<GameSession>();
-    public DbSet<SessionParticipant> SessionParticipants => Set<SessionParticipant>();
+    public DbSet<GameSessionPlayer> GameSessionPlayers => Set<GameSessionPlayer>();
     public DbSet<TurnHistory> TurnHistory => Set<TurnHistory>();
     public DbSet<SessionStateHistory> SessionStateHistory => Set<SessionStateHistory>();
 
