@@ -1,0 +1,89 @@
+using TurnBasedGame.GameService.Domain.Entities;
+
+namespace TurnBasedGame.GameService.Application.Dto;
+
+public sealed record GameSessionDto
+{
+    public Guid Id { get; init; }
+    public string OriginType { get; init; } = null!;
+    public Guid OriginId { get; init; }
+    public string GameType { get; init; } = null!;
+    public string Status { get; init; } = null!;
+    public Guid? CurrentTurnParticipantId { get; init; }
+    public int CurrentStepNumber { get; init; }
+    public DateTime CreatedAtUtc { get; init; }
+    public DateTime? FinishedAtUtc { get; init; }
+    public IReadOnlyList<SessionParticipantDto> Participants { get; init; } = [];
+
+    public static GameSessionDto FromEntity(GameSession entity) => new()
+    {
+        Id = entity.Id,
+        OriginType = entity.OriginType.ToString(),
+        OriginId = entity.OriginId,
+        GameType = entity.GameType,
+        Status = entity.Status.ToString(),
+        CurrentTurnParticipantId = entity.CurrentTurnParticipantId,
+        CurrentStepNumber = entity.CurrentStepNumber,
+        CreatedAtUtc = entity.CreatedAtUtc,
+        FinishedAtUtc = entity.FinishedAtUtc,
+        Participants = entity.Participants.Select(SessionParticipantDto.FromEntity).ToList()
+    };
+}
+
+public sealed record SessionParticipantDto
+{
+    public Guid Id { get; init; }
+    public Guid PlayerId { get; init; }
+    public int TurnOrder { get; init; }
+
+    public static SessionParticipantDto FromEntity(SessionParticipant entity) => new()
+    {
+        Id = entity.Id,
+        PlayerId = entity.PlayerId,
+        TurnOrder = entity.TurnOrder
+    };
+}
+
+public sealed record TurnHistoryDto
+{
+    public Guid Id { get; init; }
+    public int StepNumber { get; init; }
+    public Guid ActedByParticipantId { get; init; }
+    public string Action { get; init; } = null!;
+    public bool IsSuperseded { get; init; }
+    public DateTime OccurredAtUtc { get; init; }
+
+    public static TurnHistoryDto FromEntity(TurnHistory entity) => new()
+    {
+        Id = entity.Id,
+        StepNumber = entity.StepNumber,
+        ActedByParticipantId = entity.ActedByParticipantId,
+        Action = entity.Action.ToString(),
+        IsSuperseded = entity.IsSuperseded,
+        OccurredAtUtc = entity.OccurredAtUtc
+    };
+}
+
+public sealed record SessionStateHistoryDto
+{
+    public Guid Id { get; init; }
+    public int StepNumber { get; init; }
+    public string FromStatus { get; init; } = null!;
+    public string ToStatus { get; init; } = null!;
+    public string TransitionType { get; init; } = null!;
+    public bool IsSuperseded { get; init; }
+    public DateTime OccurredAtUtc { get; init; }
+    public Guid? TriggeredBy { get; init; }
+
+    public static SessionStateHistoryDto FromEntity(SessionStateHistory entity) => new()
+    {
+        Id = entity.Id,
+        StepNumber = entity.StepNumber,
+        FromStatus = entity.FromStatus.ToString(),
+        ToStatus = entity.ToStatus.ToString(),
+        TransitionType = entity.TransitionType.ToString(),
+        IsSuperseded = entity.IsSuperseded,
+        OccurredAtUtc = entity.OccurredAtUtc,
+        TriggeredBy = entity.TriggeredBy
+    };
+}
