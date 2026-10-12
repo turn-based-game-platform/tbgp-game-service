@@ -1,0 +1,46 @@
+using Microsoft.EntityFrameworkCore;
+using TurnBasedGame.GameService.Domain.Entities;
+using TurnBasedGame.GameService.Domain.Repositories;
+using TurnBasedGame.GameService.Infrastructure.Data;
+
+namespace TurnBasedGame.GameService.Infrastructure.Repositories;
+
+public sealed class GameSessionRepository(GameDbContext context) : IGameSessionRepository
+{
+    public async Task<GameSession?> GetByIdAsync(Guid id, CancellationToken ct = default)
+        => await context.GameSessions
+            .Include(s => s.Participants)
+            .FirstOrDefaultAsync(s => s.Id == id, ct);
+
+    public async Task<List<GameSession>> GetByParticipantIdAsync(Guid playerId, CancellationToken ct = default)
+        => await context.GameSessions
+            .Include(s => s.Participants)
+            .Where(s => s.Participants.Any(p => p.PlayerId == playerId))
+            .OrderByDescending(s => s.CreatedAtUtc)
+            .ToListAsync(ct);
+
+    public async Task<List<GameSession>> GetActiveAsync(CancellationToken ct = default)
+        => await context.GameSessions
+            .Include(s => s.Participants)
+            .Where(s => s.Status == GameSessionStatus.InProgress)
+            .OrderByDescending(s => s.CreatedAtUtc)
+            .ToListAsync(ct);
+
+    public async Task AddAsync(GameSession session, CancellationToken ct = default)
+        => await context.GameSessions.AddAsync(session, ct);
+}
+
+public sealed class TurnHistoryRepository(GameDbContext context) : ITurnHistoryRepository
+{
+    public async Task<List<TurnHistory>> GetBySessionIdAsync(Guid sessionId, CancellationToken ct = default)
+        => await context.TurnHistory
+            .Where(t => t.GameSessionId == sessionId)
+            .OrderBy(t => t.StepNumber)
+            .ToListAsync(ct);
+
+    public async Task<List<SessionStateHistory>> GetStateHistoryBySessionIdAsync(Guid sessionId, CancellationToken ct = default)
+        => await context.SessionStateHistory
+            .Where(s => s.GameSessionId == sessionId)
+            .OrderBy(s => s.StepNumber)
+            .ToListAsync(ct);
+}
