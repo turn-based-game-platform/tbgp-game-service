@@ -8,8 +8,9 @@ namespace TurnBasedGame.GameService.Infrastructure.Persistence;
 
 /// <summary>
 /// Writes session state transitions to the append-only <c>session_state_history</c>
-/// journal. Invoked by the platform <see cref="StateHistoryInterceptor"/> for every
-/// added/modified <see cref="GameSession"/> (an <c>IStatefulEntity</c>).
+/// journal and turn records to <c>turn_history</c>. Invoked by the platform
+/// <see cref="StateHistoryInterceptor"/> for every added/modified <see cref="GameSession"/>
+/// (an <c>IStatefulEntity</c>).
 /// </summary>
 public sealed class GameStateHistoryWriter : IStateHistoryWriter
 {
@@ -18,18 +19,22 @@ public sealed class GameStateHistoryWriter : IStateHistoryWriter
         if (entry.Entity is not GameSession session)
             return;
 
-        var history = session.StateHistory;
-        if (history.Count == 0)
-            return;
-
         var db = (GameDbContext)context;
 
-        foreach (var transition in history)
+        foreach (var transition in session.StateHistory)
         {
             if (await db.SessionStateHistory.AnyAsync(h => h.Id == transition.Id, ct))
                 continue;
 
             await db.SessionStateHistory.AddAsync(transition, ct);
+        }
+
+        foreach (var turn in session.TurnHistory)
+        {
+            if (await db.TurnHistory.AnyAsync(h => h.Id == turn.Id, ct))
+                continue;
+
+            await db.TurnHistory.AddAsync(turn, ct);
         }
     }
 }
