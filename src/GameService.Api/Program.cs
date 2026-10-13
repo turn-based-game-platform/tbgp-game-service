@@ -1,6 +1,7 @@
 using FluentValidation;
 using MediatR;
 using Platform.Shared.Infrastructure;
+using Platform.Shared.Security;
 using Platform.Shared.Web;
 using Serilog;
 using TurnBasedGame.GameService.Api.Endpoints;
@@ -21,6 +22,10 @@ try
 
     builder.Services.AddGameInfrastructure(builder.Configuration);
     builder.Services.AddGameMessaging(builder.Configuration);
+
+    builder.Services.AddPlatformSecurity(
+        builder.Configuration["Auth:Authority"] ?? "http://localhost:5100",
+        builder.Configuration["Auth:Audience"] ?? "turn-based-game-platform");
 
     builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(MakeTurnCommand).Assembly));
     builder.Services.AddValidatorsFromAssembly(typeof(MakeTurnCommand).Assembly);
