@@ -9,7 +9,7 @@ Owns the `GameSession` stateful process (Setup → InProgress → Finished/Abort
 ## Technology Stack
 - **Runtime:** .NET 10, C# 14
 - **ORM:** EF Core 10.0, Npgsql (PostgreSQL 16+), xmin concurrency
-- **Messaging:** MassTransit 8.3, Kafka (Outbox via `MassTransit.EntityFrameworkCore`)
+- **Messaging:** MassTransit 8.3, RabbitMQ (Outbox via `MassTransit.EntityFrameworkCore`)
 - **CQRS:** MediatR 12.4 (commands/queries only, NOT notifications)
 - **Validation:** FluentValidation 11.11
 - **Logging:** Serilog (structured, English-only messages)
@@ -43,7 +43,7 @@ Owns the `GameSession` stateful process (Setup → InProgress → Finished/Abort
 - **try/catch in endpoints** — centralized `IExceptionHandler` via `Platform.Shared.Web`
 
 ## Architectural Rules
-- **Clean Architecture layers:** Domain (no ext deps except Kernel) → Application (MediatR + FluentValidation) → Infrastructure (EF Core, repos, Kafka/Outbox, processor registry) → Api (Minimal APIs, thin Program.cs)
+- **Clean Architecture layers:** Domain (no ext deps except Kernel) → Application (MediatR + FluentValidation) → Infrastructure (EF Core, repos, RabbitMQ/Outbox, processor registry) → Api (Minimal APIs, thin Program.cs)
 - **DDD Aggregates:** `GameSession` is the aggregate root; `SessionParticipant`, `TurnHistory`, `SessionStateHistory` are children. State changes only through explicit methods; no public setters.
 - **GameSession state machine:** `Setup → InProgress → Finished`. `Aborted` exists in the model but is unreachable in MVP. `force-finish` always → `Finished`.
 - **Rollback:** restore state from `targetStepNumber`, mark superseded entries `IsSuperseded = true`, append `RolledBackTo` annotation. Never delete journal entries.
@@ -51,7 +51,7 @@ Owns the `GameSession` stateful process (Setup → InProgress → Finished/Abort
 - **Primary constructors** everywhere possible
 - **UUIDv7 for all PKs:** `GuidV7.NewGuid()` from Kernel, never `Guid.NewGuid()`
 - **Persistence via `SaveChangesBehavior`:** `SaveChangesAsync()` is called exactly once, at the end of a command, by the platform `SaveChangesBehavior`. Handlers must NOT call `SaveChangesAsync()` themselves.
-- **Thin Program.cs:** config (connection string, Kafka) is read inside `AddGameInfrastructure(IConfiguration)` / `AddGameMessaging(IConfiguration)`, not in Program.cs. Serilog bootstrap via `LoggingExtensions.ConfigurePlatformBootstrapLogger()` + `UsePlatformSerilog()`.
+- **Thin Program.cs:** config (connection string, RabbitMQ) is read inside `AddGameInfrastructure(IConfiguration)` / `AddGameMessaging(IConfiguration)`, not in Program.cs. Serilog bootstrap via `LoggingExtensions.ConfigurePlatformBootstrapLogger()` + `UsePlatformSerilog()`.
 
 ## Naming Conventions
 - Solution: `GameService.sln`
@@ -71,7 +71,7 @@ Owns the `GameSession` stateful process (Setup → InProgress → Finished/Abort
 | `POST` | `/admin/sessions/{id}/force-finish` | Admin |
 | `POST` | `/admin/sessions/{id}/rollback` | Admin |
 
-## Kafka
+## RabbitMQ
 - **Consumes:** `chat-service.invite-accepted` → creates `GameSession` (no public create API).
 - **Produces:** `game-service.game-session-started`, `game-service.game-turn-made`, `game-service.game-session-finished`.
 

@@ -18,7 +18,7 @@ using TurnBasedGame.GameService.Infrastructure.Data;
 namespace TurnBasedGame.GameService.Integration.Tests;
 
 /// <summary>
-/// End-to-end (no web, no Kafka): create a session, play a full game via MediatR
+/// End-to-end (no web, no RabbitMQ): create a session, play a full game via MediatR
 /// commands, and verify state transitions and history persist to PostgreSQL.
 /// </summary>
 [TestFixture]
