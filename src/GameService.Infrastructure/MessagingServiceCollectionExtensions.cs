@@ -12,30 +12,19 @@ namespace TurnBasedGame.GameService.Infrastructure;
 public static class MessagingServiceCollectionExtensions
 {
     /// <summary>
-    /// Configures MassTransit with the EF Core transactional outbox (Bus Outbox) and
-    /// a Kafka rider: 3 producers (session started / turn made / session finished)
-    /// and 1 consumer (InviteAccepted → create GameSession).
+    /// Configures MassTransit with RabbitMQ and the EF Core transactional outbox
+    /// (Bus Outbox). Publishes session events via <c>IPublishEndpoint</c> (routed by
+    /// message type) and consumes <c>InviteAcceptedEvent</c> to create a GameSession.
     /// </summary>
     public static IServiceCollection AddGameMessaging(
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var kafkaBootstrapServers = configuration["Kafka:BootstrapServers"] ?? "localhost:9092";
+        var rabbitMqHost = configuration["RabbitMQ:Host"] ?? "localhost";
 
         services.AddPlatformMassTransit<GameDbContext>(
-            kafkaBootstrapServers,
-            "game-service",
-            rider =>
-            {
-                rider.AddProducer<GameSessionStartedEvent>("game-service.game-session-started");
-                rider.AddProducer<GameTurnMadeEvent>("game-service.game-turn-made");
-                rider.AddProducer<GameSessionFinishedEvent>("game-service.game-session-finished");
-            },
-            (ctx, kafka) =>
-            {
-                kafka.TopicEndpoint<InviteAcceptedEvent>("chat-service.invite-accepted", "game-service",
-                    e => e.ConfigureConsumer<InviteAcceptedConsumer>(ctx));
-            });
+            rabbitMqHost,
+            cfg => cfg.AddConsumer<InviteAcceptedConsumer>());
 
         return services;
     }
