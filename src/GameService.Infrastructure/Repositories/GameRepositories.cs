@@ -28,6 +28,9 @@ public sealed class GameSessionRepository(GameDbContext context) : IGameSessionR
 
     public async Task AddAsync(GameSession session, CancellationToken ct = default)
         => await context.GameSessions.AddAsync(session, ct);
+
+    public async Task SaveChangesAsync(CancellationToken ct = default)
+        => await context.SaveChangesAsync(ct);
 }
 
 public sealed class TurnHistoryRepository(GameDbContext context) : ITurnHistoryRepository

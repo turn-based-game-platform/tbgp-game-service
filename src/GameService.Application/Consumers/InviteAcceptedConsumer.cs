@@ -29,6 +29,7 @@ public sealed class InviteAcceptedConsumer(IGameSessionRepository sessionRepo) :
             msg.InviteeId);
 
         await sessionRepo.AddAsync(session, context.CancellationToken);
+        await sessionRepo.SaveChangesAsync(context.CancellationToken);
     }
 
     /// <summary>
