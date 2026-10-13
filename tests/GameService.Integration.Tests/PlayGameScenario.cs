@@ -103,6 +103,15 @@ public sealed class PlayGameScenario
         dto!.Status.Should().Be("Finished");
         dto.CurrentStepNumber.Should().Be(3);
         dto.FinishedAtUtc.Should().NotBeNull();
+
+        // Verify the turn and state journals were persisted (not just held in memory).
+        var turnHistory = await db.TurnHistory.Where(t => t.GameSessionId == session.Id).ToListAsync();
+        turnHistory.Should().HaveCount(3);
+        turnHistory.Select(t => t.StepNumber).Should().BeEquivalentTo(new[] { 1, 2, 3 });
+
+        var stateHistory = await db.SessionStateHistory.Where(s => s.GameSessionId == session.Id).ToListAsync();
+        stateHistory.Should().NotBeEmpty();
+        stateHistory.Should().Contain(s => s.ToStatus == GameSessionStatus.Finished);
     }
 
     [Test]
