@@ -1,6 +1,7 @@
 using FluentValidation;
 using MediatR;
 using Platform.Shared.Infrastructure;
+using Platform.Shared.Infrastructure.Persistence;
 using Platform.Shared.Security;
 using Platform.Shared.Web;
 using Serilog;
@@ -8,6 +9,7 @@ using TurnBasedGame.GameService.Api.Endpoints;
 using TurnBasedGame.GameService.Application.Commands.MakeTurn;
 using TurnBasedGame.GameService.Application.Validation;
 using TurnBasedGame.GameService.Infrastructure;
+using TurnBasedGame.GameService.Infrastructure.Data;
 
 LoggingExtensions.ConfigurePlatformBootstrapLogger();
 
@@ -43,6 +45,10 @@ try
     app.UseAuthorization();
     app.MapGameEndpoints();
     app.UsePlatformWeb();
+
+    // Apply EF Core migrations with a PostgreSQL advisory lock (blueprint §8.5).
+    app.ApplyMigrations<GameDbContext>();
+
     app.Run();
 }
 catch (Exception ex)
