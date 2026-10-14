@@ -7,7 +7,9 @@ using NUnit.Framework;
 using Platform.Shared.Infrastructure;
 using Platform.Shared.Kernel.Abstractions;
 using Testcontainers.PostgreSql;
+using TurnBasedGame.GameService.Application.Commands.ForceFinish;
 using TurnBasedGame.GameService.Application.Commands.MakeTurn;
+using TurnBasedGame.GameService.Application.Commands.Rollback;
 using TurnBasedGame.GameService.Application.Queries.GetSession;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Games;
@@ -22,7 +24,7 @@ namespace TurnBasedGame.GameService.Integration.Tests;
 /// commands, and verify state transitions and history persist to PostgreSQL.
 /// </summary>
 [TestFixture]
-public sealed class PlayGameScenario
+public sealed class PlayGameScenarioTests
 {
     private PostgreSqlContainer _container = null!;
     private ServiceProvider _provider = null!;
@@ -134,6 +136,68 @@ public sealed class PlayGameScenario
 
         result.IsSuccess.Should().BeFalse();
         result.Errors[0].Code.Should().Be("GameSession.NotYourTurn");
+    }
+
+    [Test]
+    public async Task ForceFinish_ShouldTransitionToFinished()
+    {
+        var scope = _provider.CreateScope();
+        var repo = scope.ServiceProvider.GetRequiredService<IGameSessionRepository>();
+        var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+
+        var inviterId = Guid.CreateVersion7();
+        var inviteeId = Guid.CreateVersion7();
+        var adminId = Guid.CreateVersion7();
+
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", inviterId, inviteeId);
+        await repo.AddAsync(session, CancellationToken.None);
+        await db.SaveChangesAsync();
+
+        var result = await mediator.Send(new ForceFinishCommand(session.Id, adminId));
+
+        result.IsSuccess.Should().BeTrue();
+
+        var dto = await mediator.Send(new GetSessionQuery(session.Id));
+        dto!.Status.Should().Be("Finished");
+        dto.FinishedAtUtc.Should().NotBeNull();
+
+        var stateHistory = await db.SessionStateHistory.Where(s => s.GameSessionId == session.Id).ToListAsync();
+        stateHistory.Should().Contain(s => s.TransitionType == SessionTransitionType.ForceFinished);
+    }
+
+    [Test]
+    public async Task Rollback_ShouldRestoreStep_AndReopenFinishedSession()
+    {
+        var scope = _provider.CreateScope();
+        var repo = scope.ServiceProvider.GetRequiredService<IGameSessionRepository>();
+        var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+
+        var inviterId = Guid.CreateVersion7();
+        var inviteeId = Guid.CreateVersion7();
+
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", inviterId, inviteeId);
+        await repo.AddAsync(session, CancellationToken.None);
+        await db.SaveChangesAsync();
+
+        // Play two turns, then finish.
+        await mediator.Send(new MakeTurnCommand(session.Id, inviterId, TurnAction.EndTurn));
+        await mediator.Send(new MakeTurnCommand(session.Id, inviteeId, TurnAction.EndTurn));
+        await mediator.Send(new MakeTurnCommand(session.Id, inviterId, TurnAction.Finish));
+        await db.SaveChangesAsync();
+
+        // Roll back to step 1.
+        var rollback = await mediator.Send(new RollbackCommand(session.Id, 1));
+        rollback.IsSuccess.Should().BeTrue();
+
+        var dto = await mediator.Send(new GetSessionQuery(session.Id));
+        dto!.Status.Should().Be("InProgress", "rollback re-opens a finished session");
+        dto.CurrentStepNumber.Should().Be(1);
+
+        // Journal entries beyond step 1 are superseded.
+        var turnHistory = await db.TurnHistory.Where(t => t.GameSessionId == session.Id).ToListAsync();
+        turnHistory.Where(t => t.StepNumber > 1).Should().OnlyContain(t => t.IsSuperseded);
     }
 }
 
