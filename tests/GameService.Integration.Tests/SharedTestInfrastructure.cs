@@ -19,8 +19,7 @@ public sealed class SharedTestInfrastructure
     [OneTimeSetUp]
     public async Task OneTimeSetUp()
     {
-        _container = new PostgreSqlBuilder()
-            .WithImage("postgres:16-alpine")
+        _container = new PostgreSqlBuilder("postgres:16-alpine")
             .WithDatabase("game_service")
             .WithUsername("game_service_user")
             .WithPassword("test")
