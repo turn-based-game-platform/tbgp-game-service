@@ -8,7 +8,6 @@ using NUnit.Framework;
 using Platform.Shared.Contracts.ChatService;
 using Platform.Shared.Infrastructure;
 using Platform.Shared.Kernel.Abstractions;
-using Testcontainers.PostgreSql;
 using TurnBasedGame.GameService.Application.Consumers;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Games;
@@ -24,25 +23,16 @@ namespace TurnBasedGame.GameService.Integration.Tests;
 [TestFixture]
 public sealed class InviteAcceptedConsumerTests
 {
-    private PostgreSqlContainer _container = null!;
     private ServiceProvider _provider = null!;
+    private ITestHarness _harness = null!;
 
     [OneTimeSetUp]
     public async Task OneTimeSetUp()
     {
-        _container = new PostgreSqlBuilder()
-            .WithImage("postgres:16-alpine")
-            .WithDatabase("game_service")
-            .WithUsername("game_service_user")
-            .WithPassword("test")
-            .Build();
-
-        await _container.StartAsync();
-
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Default"] = _container.GetConnectionString()
+                ["ConnectionStrings:Default"] = SharedTestInfrastructure.ConnectionString
             })
             .Build();
 
@@ -58,28 +48,29 @@ public sealed class InviteAcceptedConsumerTests
         using var scope = _provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
         await db.Database.MigrateAsync();
+
+        // Start the harness once for the whole fixture (start/stop per test is racy).
+        _harness = _provider.GetRequiredService<ITestHarness>();
+        await _harness.Start();
     }
 
     [OneTimeTearDown]
     public async Task OneTimeTearDown()
     {
+        if (_harness is not null)
+            await _harness.Stop();
         if (_provider is not null)
             await _provider.DisposeAsync();
-        if (_container is not null)
-            await _container.DisposeAsync();
     }
 
     [Test]
     public async Task InviteAccepted_ShouldCreateAndPersistGameSession()
     {
-        var harness = _provider.GetRequiredService<ITestHarness>();
-        await harness.Start();
-
         var inviterId = Guid.CreateVersion7();
         var inviteeId = Guid.CreateVersion7();
         var inviteId = Guid.CreateVersion7();
 
-        await harness.Bus.Publish(new InviteAcceptedEvent
+        await _harness.Bus.Publish(new InviteAcceptedEvent
         {
             EventId = Guid.CreateVersion7(),
             OccurredAtUtc = DateTime.UtcNow,
@@ -91,35 +82,25 @@ public sealed class InviteAcceptedConsumerTests
             ProposedConfig = "{}"
         });
 
-        Assert.That(await harness.Consumed.Any<InviteAcceptedEvent>(), Is.True);
-
-        // The consumer persists the session via the repository.
-        using var scope = _provider.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        var session = await db.GameSessions
-            .Include(s => s.Participants)
-            .FirstOrDefaultAsync(s => s.OriginId == inviteId);
+        // Wait for the consumer to persist the session (poll the DB, don't rely on
+        // Consumed.Any which accumulates across tests on a shared harness).
+        var session = await WaitForSessionAsync(inviteId, TimeSpan.FromSeconds(10));
 
         session.Should().NotBeNull("the consumer should persist a GameSession for the accepted invite");
         session!.Status.Should().Be(GameSessionStatus.InProgress);
         session.Participants.Should().HaveCount(2);
         session.Participants.Select(p => p.PlayerId).Should().Contain(new[] { inviterId, inviteeId });
         session.CurrentTurnParticipantId.Should().Be(inviterId, "the inviter moves first");
-
-        await harness.Stop();
     }
 
     [Test]
     public async Task InviteAccepted_WithTicTacToeConfig_ShouldCreateTicTacToeSession()
     {
-        var harness = _provider.GetRequiredService<ITestHarness>();
-        await harness.Start();
-
         var inviterId = Guid.CreateVersion7();
         var inviteeId = Guid.CreateVersion7();
         var inviteId = Guid.CreateVersion7();
 
-        await harness.Bus.Publish(new InviteAcceptedEvent
+        await _harness.Bus.Publish(new InviteAcceptedEvent
         {
             EventId = Guid.CreateVersion7(),
             OccurredAtUtc = DateTime.UtcNow,
@@ -131,16 +112,29 @@ public sealed class InviteAcceptedConsumerTests
             ProposedConfig = """{"gameType":"tictactoe","boardSize":3}"""
         });
 
-        Assert.That(await harness.Consumed.Any<InviteAcceptedEvent>(), Is.True);
-
-        using var scope = _provider.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        var session = await db.GameSessions.FirstOrDefaultAsync(s => s.OriginId == inviteId);
+        var session = await WaitForSessionAsync(inviteId, TimeSpan.FromSeconds(10));
 
         session.Should().NotBeNull();
         session!.GameType.Should().Be(TicTacToeProcessor.GameTypeKey);
         session.ConfigJson.Should().Contain("xPlayerId");
+    }
 
-        await harness.Stop();
+    private async Task<GameSession?> WaitForSessionAsync(Guid inviteId, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            using var scope = _provider.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var session = await db.GameSessions
+                .Include(s => s.Participants)
+                .FirstOrDefaultAsync(s => s.OriginId == inviteId);
+            if (session is not null)
+                return session;
+
+            await Task.Delay(100);
+        }
+
+        return null;
     }
 }

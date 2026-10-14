@@ -6,7 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Platform.Shared.Infrastructure;
 using Platform.Shared.Kernel.Abstractions;
-using Testcontainers.PostgreSql;
 using TurnBasedGame.GameService.Application.Commands.ForceFinish;
 using TurnBasedGame.GameService.Application.Commands.MakeTurn;
 using TurnBasedGame.GameService.Application.Commands.Rollback;
@@ -26,27 +25,17 @@ namespace TurnBasedGame.GameService.Integration.Tests;
 [TestFixture]
 public sealed class PlayGameScenarioTests
 {
-    private PostgreSqlContainer _container = null!;
     private ServiceProvider _provider = null!;
 
     [OneTimeSetUp]
     public async Task OneTimeSetUp()
     {
-        _container = new PostgreSqlBuilder()
-            .WithImage("postgres:16-alpine")
-            .WithDatabase("game_service")
-            .WithUsername("game_service_user")
-            .WithPassword("test")
-            .Build();
-
-        await _container.StartAsync();
-
         var services = new ServiceCollection();
         services.AddLogging();
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Default"] = _container.GetConnectionString()
+                ["ConnectionStrings:Default"] = SharedTestInfrastructure.ConnectionString
             })
             .Build();
         services.AddSingleton<IConfiguration>(configuration);
@@ -67,8 +56,6 @@ public sealed class PlayGameScenarioTests
     {
         if (_provider is not null)
             await _provider.DisposeAsync();
-        if (_container is not null)
-            await _container.DisposeAsync();
     }
 
     [Test]
