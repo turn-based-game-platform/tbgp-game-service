@@ -59,7 +59,7 @@ public sealed class TicTacToeScenarioTests
 
         using var scope = _provider.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        await db.Database.EnsureCreatedAsync();
+        await db.Database.MigrateAsync();
     }
 
     [OneTimeTearDown]
