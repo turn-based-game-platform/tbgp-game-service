@@ -27,7 +27,8 @@ try
 
     builder.Services.AddPlatformSecurity(
         builder.Configuration["Auth:Authority"] ?? "http://localhost:5100",
-        builder.Configuration["Auth:Audience"] ?? "turn-based-game-platform");
+        builder.Configuration["Auth:Audience"] ?? "turn-based-game-platform",
+        builder.Configuration.GetValue<bool>("Auth:RequireHttpsMetadata"));
 
     builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(MakeTurnCommand).Assembly));
     builder.Services.AddValidatorsFromAssembly(typeof(MakeTurnCommand).Assembly);
@@ -37,6 +38,8 @@ try
     builder.Services.AddPlatformWeb();
 
     var app = builder.Build();
+
+    app.UsePlatformRequestLogging();
 
     if (app.Environment.IsDevelopment())
         app.UsePlatformSwagger();
