@@ -1,4 +1,4 @@
-﻿# tbgp-game-service
+# tbgp-game-service
 
 Turn-based game session orchestrator for the Turn-Based Game Platform. Owns the `GameSession` stateful process with a pluggable game-processor architecture.
 
