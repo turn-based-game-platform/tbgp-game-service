@@ -42,7 +42,9 @@ try
     app.UsePlatformRequestLogging();
 
     if (app.Environment.IsDevelopment())
+    {
         app.UsePlatformSwagger();
+    }
 
     app.UseAuthentication();
     app.UseAuthorization();
@@ -62,3 +64,8 @@ finally
 {
     Log.CloseAndFlush();
 }
+
+/// <summary>
+/// Exposed for integration tests (WebApplicationFactory).
+/// </summary>
+public partial class Program { }

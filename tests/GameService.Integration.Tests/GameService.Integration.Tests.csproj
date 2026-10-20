@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\GameService.Infrastructure\GameService.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\GameService.Api\GameService.Api.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -22,6 +23,7 @@
     <PackageReference Include="NUnit.Analyzers" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="MassTransit.TestFramework" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="MediatR" />
   </ItemGroup>
 
