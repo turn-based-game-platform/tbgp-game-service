@@ -33,22 +33,31 @@ public static class GameEndpoints
     private static async Task<IResult> GetMySessions(IMediator mediator, IUserContext userContext, CancellationToken ct)
     {
         if (!Guid.TryParse(userContext.UserId, out var userId))
+        {
             return Results.Unauthorized();
+        }
 
         var result = await mediator.Send(new GetMySessionsQuery(userId), ct);
         return Results.Ok(result);
     }
 
-    private static async Task<IResult> GetSession(Guid id, IMediator mediator, CancellationToken ct)
+    private static async Task<IResult> GetSession(Guid id, IMediator mediator, IUserContext userContext, CancellationToken ct)
     {
-        var result = await mediator.Send(new GetSessionQuery(id), ct);
+        if (!Guid.TryParse(userContext.UserId, out var userId))
+        {
+            return Results.Unauthorized();
+        }
+
+        var result = await mediator.Send(new GetSessionQuery(id, userId), ct);
         return result is null ? Results.NotFound() : Results.Ok(result);
     }
 
     private static async Task<IResult> MakeTurn(Guid id, MakeTurnRequest request, IMediator mediator, IUserContext userContext, CancellationToken ct)
     {
         if (!Guid.TryParse(userContext.UserId, out var userId))
+        {
             return Results.Unauthorized();
+        }
 
         var action = request.Action switch
         {
@@ -59,7 +68,9 @@ public static class GameEndpoints
         };
 
         if (action is null)
+        {
             return Results.BadRequest(new { error = "Action must be 'EndTurn', 'Finish' or 'Move'." });
+        }
 
         var result = await mediator.Send(new MakeTurnCommand(id, userId, action), ct);
         return result.IsSuccess ? Results.Ok() : Results.Conflict(result.Errors);
@@ -80,7 +91,9 @@ public static class GameEndpoints
     private static async Task<IResult> ForceFinish(Guid id, IMediator mediator, IUserContext userContext, CancellationToken ct)
     {
         if (!Guid.TryParse(userContext.UserId, out var adminId))
+        {
             return Results.Unauthorized();
+        }
 
         var result = await mediator.Send(new ForceFinishCommand(id, adminId), ct);
         return result.IsSuccess ? Results.Ok() : Results.Conflict(result.Errors);

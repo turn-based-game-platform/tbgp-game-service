@@ -21,6 +21,7 @@ public sealed class GameSessionConfiguration : IEntityTypeConfiguration<GameSess
         builder.Property(x => x.ConfigJson).IsRequired().HasColumnType("jsonb").HasDefaultValue("{}");
         builder.Property(x => x.CreatedAtUtc).IsRequired();
         builder.Property(x => x.FinishedAtUtc);
+        builder.Property(x => x.WinnerId);
         builder.Property(x => x.CreatedBy).HasMaxLength(100);
         builder.Property(x => x.UpdatedAtUtc).IsRequired();
         builder.Property(x => x.UpdatedBy).HasMaxLength(100);

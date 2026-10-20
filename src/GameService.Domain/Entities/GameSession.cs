@@ -29,6 +29,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     public string ConfigJson { get; private set; } = "{}";
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime? FinishedAtUtc { get; private set; }
+    public Guid? WinnerId { get; private set; }
 
     // IAuditable
     DateTime IAuditable.CreatedAtUtc { get => CreatedAtUtc; set => CreatedAtUtc = value; }
@@ -95,10 +96,14 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     public Result MakeTurn(IGameProcessor processor, Guid playerId, TurnAction action)
     {
         if (Status != GameSessionStatus.InProgress)
+        {
             return DomainErrors.GameSession.NotInProgress(Id);
+        }
 
         if (CurrentTurnParticipantId != playerId)
+        {
             return DomainErrors.GameSession.NotYourTurn(Id, playerId);
+        }
 
         var state = new GameState(
             Id, GameType, _participants.Select(p => p.PlayerId).ToList(),
@@ -120,6 +125,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
 
         if (result.IsFinished)
         {
+            WinnerId = result.WinnerId;
             FinishInternal(playerId, SessionTransitionType.Normal);
         }
         else
@@ -138,7 +144,9 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     public Result ForceFinish(Guid adminId)
     {
         if (Status != GameSessionStatus.InProgress)
+        {
             return DomainErrors.GameSession.NotInProgress(Id);
+        }
 
         FinishInternal(adminId, SessionTransitionType.ForceFinished);
         return Result.Success();
@@ -151,7 +159,9 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     public Result RollbackTo(int targetStepNumber)
     {
         if (targetStepNumber < 0 || targetStepNumber >= CurrentStepNumber)
+        {
             return DomainErrors.GameSession.InvalidTargetStep(Id, targetStepNumber);
+        }
 
         // Restore the turn participant recorded at the target step.
         var targetTurn = _turnHistory
@@ -164,9 +174,14 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
 
         // Mark all journal entries beyond the target step as superseded.
         foreach (var t in _turnHistory.Where(t => t.StepNumber > targetStepNumber))
+        {
             t.MarkSuperseded();
+        }
+
         foreach (var s in _stateHistory.Where(s => s.StepNumber > targetStepNumber))
+        {
             s.MarkSuperseded();
+        }
 
         // Re-open a finished session so play can continue from the target step.
         if (Status == GameSessionStatus.Finished)

@@ -11,6 +11,9 @@ public sealed record GameSessionDto
     public string Status { get; init; } = null!;
     public Guid? CurrentTurnParticipantId { get; init; }
     public int CurrentStepNumber { get; init; }
+    public string BoardState { get; init; } = null!;
+    public string ConfigJson { get; init; } = null!;
+    public Guid? WinnerId { get; init; }
     public DateTime CreatedAtUtc { get; init; }
     public DateTime? FinishedAtUtc { get; init; }
     public IReadOnlyList<GameSessionPlayerDto> Participants { get; init; } = [];
@@ -24,6 +27,9 @@ public sealed record GameSessionDto
         Status = entity.Status.ToString(),
         CurrentTurnParticipantId = entity.CurrentTurnParticipantId,
         CurrentStepNumber = entity.CurrentStepNumber,
+        BoardState = entity.BoardState,
+        ConfigJson = entity.ConfigJson,
+        WinnerId = entity.WinnerId,
         CreatedAtUtc = entity.CreatedAtUtc,
         FinishedAtUtc = entity.FinishedAtUtc,
         Participants = entity.Participants.Select(GameSessionPlayerDto.FromEntity).ToList()

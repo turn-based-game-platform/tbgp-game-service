@@ -27,6 +27,7 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
                     ConfigJson = table.Column<string>(type: "jsonb", nullable: false, defaultValue: "{}"),
                     CreatedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     FinishedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: true),
+                    WinnerId = table.Column<Guid>(type: "uuid", nullable: true),
                     CreatedBy = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
                     UpdatedAtUtc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
                     UpdatedBy = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),

@@ -55,7 +55,9 @@ public sealed class TicTacToeScenarioTests
     public async Task OneTimeTearDown()
     {
         if (_provider is not null)
+        {
             await _provider.DisposeAsync();
+        }
     }
 
     [Test]
@@ -98,10 +100,11 @@ public sealed class TicTacToeScenarioTests
             result.IsSuccess.Should().BeTrue($"move ({row},{col}) by {player} should succeed");
         }
 
-        var dto = await mediator.Send(new GetSessionQuery(session.Id));
+        var dto = await mediator.Send(new GetSessionQuery(session.Id, xPlayerId));
         dto.Should().NotBeNull();
         dto!.Status.Should().Be("Finished");
         dto.CurrentStepNumber.Should().Be(5);
+        dto.WinnerId.Should().Be(xPlayerId, "X won on the diagonal");
 
         // The board state should reflect X's winning diagonal.
         var persisted = await db.GameSessions.FirstAsync(s => s.Id == session.Id);

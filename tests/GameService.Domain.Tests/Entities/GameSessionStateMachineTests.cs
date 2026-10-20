@@ -71,6 +71,18 @@ public sealed class GameSessionStateMachineTests
     }
 
     [Test]
+    public void MakeTurn_WhenProcessorReturnsWinner_ShouldPersistWinnerId()
+    {
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), "winning-stub", "{}", InviterId, InviteeId);
+
+        var result = session.MakeTurn(new WinningStubProcessor(InviterId), InviterId, TurnAction.Finish);
+
+        result.IsSuccess.Should().BeTrue();
+        session.Status.Should().Be(GameSessionStatus.Finished);
+        session.WinnerId.Should().Be(InviterId);
+    }
+
+    [Test]
     public void MakeTurn_AfterFinish_ShouldFail()
     {
         var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
@@ -116,5 +128,14 @@ public sealed class GameSessionStateMachineTests
 
         result.IsSuccess.Should().BeFalse();
         result.Errors[0].Code.Should().Be("GameSession.InvalidTargetStep");
+    }
+
+    /// <summary>Processor that declares a winner and finishes on any action.</summary>
+    private sealed class WinningStubProcessor(Guid winner) : IGameProcessor
+    {
+        public string GameType => "winning-stub";
+
+        public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId) =>
+            new(playerId, IsFinished: true, NewBoardState: state.BoardState, WinnerId: winner);
     }
 }

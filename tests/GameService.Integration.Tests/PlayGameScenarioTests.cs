@@ -55,7 +55,9 @@ public sealed class PlayGameScenarioTests
     public async Task OneTimeTearDown()
     {
         if (_provider is not null)
+        {
             await _provider.DisposeAsync();
+        }
     }
 
     [Test]
@@ -87,7 +89,7 @@ public sealed class PlayGameScenarioTests
         finish.IsSuccess.Should().BeTrue();
 
         // Verify persisted state.
-        var dto = await mediator.Send(new GetSessionQuery(session.Id));
+        var dto = await mediator.Send(new GetSessionQuery(session.Id, inviterId));
         dto.Should().NotBeNull();
         dto!.Status.Should().Be("Finished");
         dto.CurrentStepNumber.Should().Be(3);
@@ -145,7 +147,7 @@ public sealed class PlayGameScenarioTests
 
         result.IsSuccess.Should().BeTrue();
 
-        var dto = await mediator.Send(new GetSessionQuery(session.Id));
+        var dto = await mediator.Send(new GetSessionQuery(session.Id, inviterId));
         dto!.Status.Should().Be("Finished");
         dto.FinishedAtUtc.Should().NotBeNull();
 
@@ -178,7 +180,7 @@ public sealed class PlayGameScenarioTests
         var rollback = await mediator.Send(new RollbackCommand(session.Id, 1));
         rollback.IsSuccess.Should().BeTrue();
 
-        var dto = await mediator.Send(new GetSessionQuery(session.Id));
+        var dto = await mediator.Send(new GetSessionQuery(session.Id, inviterId));
         dto!.Status.Should().Be("InProgress", "rollback re-opens a finished session");
         dto.CurrentStepNumber.Should().Be(1);
 
