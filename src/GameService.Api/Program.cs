@@ -1,5 +1,6 @@
 using FluentValidation;
 using MediatR;
+using Platform.Shared.Caching;
 using Platform.Shared.Infrastructure;
 using Platform.Shared.Infrastructure.Persistence;
 using Platform.Shared.Security;
@@ -25,6 +26,9 @@ try
     builder.Services.AddGameInfrastructure(builder.Configuration);
     builder.Services.AddGameMessaging(builder.Configuration);
 
+    // Shared Redis for read-through game-session caching (IPlatformCache) + eviction collector.
+    builder.Services.AddPlatformRedis(builder.Configuration);
+
     builder.Services.AddPlatformSecurity(
         builder.Configuration["Auth:Authority"] ?? "http://localhost:5100",
         builder.Configuration["Auth:Audience"] ?? "turn-based-game-platform",
@@ -32,7 +36,7 @@ try
 
     builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(MakeTurnCommand).Assembly));
     builder.Services.AddValidatorsFromAssembly(typeof(MakeTurnCommand).Assembly);
-    builder.Services.AddPlatformBehaviors();
+    builder.Services.AddPlatformBehaviors(withCacheInvalidation: true);
     builder.Services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
 
     builder.Services.AddPlatformWeb();

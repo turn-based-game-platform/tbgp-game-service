@@ -33,6 +33,7 @@ public abstract class GameWebAppTestBase
         {
             builder.UseEnvironment("Testing");
             builder.UseSetting("ConnectionStrings:Default", SharedTestInfrastructure.ConnectionString);
+            builder.UseSetting("ConnectionStrings:redis", SharedTestInfrastructure.RedisConnectionString);
             builder.UseSetting("RabbitMQ:Host", "localhost");
             builder.ConfigureLogging(logging => logging.ClearProviders());
 

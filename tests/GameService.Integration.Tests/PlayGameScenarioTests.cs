@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
+using Platform.Shared.Caching;
 using Platform.Shared.Infrastructure;
 using Platform.Shared.Kernel.Abstractions;
 using TurnBasedGame.GameService.Application.Commands.ForceFinish;
@@ -35,14 +36,16 @@ public sealed class PlayGameScenarioTests
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["ConnectionStrings:Default"] = SharedTestInfrastructure.ConnectionString
+                ["ConnectionStrings:Default"] = SharedTestInfrastructure.ConnectionString,
+                ["ConnectionStrings:redis"] = SharedTestInfrastructure.RedisConnectionString
             })
             .Build();
         services.AddSingleton<IConfiguration>(configuration);
         services.AddGameInfrastructure(configuration);
+        services.AddPlatformRedis(configuration);
         services.AddScoped<ICurrentUserProvider, TestCurrentUserProvider>();
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(MakeTurnCommand).Assembly));
-        services.AddPlatformBehaviors();
+        services.AddPlatformBehaviors(withCacheInvalidation: true);
 
         _provider = services.BuildServiceProvider();
 
