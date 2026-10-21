@@ -49,7 +49,9 @@ public sealed class InviteAcceptedConsumer(IGameSessionRepository sessionRepo) :
                 var root = doc.RootElement;
 
                 if (root.TryGetProperty("gameType", out var gt) && gt.ValueKind == JsonValueKind.String)
+                {
                     gameType = gt.GetString()!;
+                }
 
                 if (gameType == TicTacToeProcessor.GameTypeKey)
                 {

@@ -30,7 +30,9 @@ public sealed class StubGameProcessor : IGameProcessor
         for (var i = 0; i < participantIds.Count; i++)
         {
             if (participantIds[i] == current)
+            {
                 return participantIds[(i + 1) % participantIds.Count];
+            }
         }
 
         return participantIds[0];

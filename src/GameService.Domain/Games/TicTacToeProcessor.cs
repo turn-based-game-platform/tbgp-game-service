@@ -23,7 +23,9 @@ public sealed class TicTacToeProcessor : IGameProcessor
         }
 
         if (action.Type != "Move")
+        {
             throw new DomainException("TicTacToe.InvalidAction", $"Action '{action.Type}' is not supported.");
+        }
 
         var config = TicTacToeConfig.FromJson(state.ConfigJson);
         var board = TicTacToeBoard.FromJson(state.BoardState, config.BoardSize);
@@ -32,7 +34,9 @@ public sealed class TicTacToeProcessor : IGameProcessor
         var mark = playerId == config.XPlayerId ? "X" : "O";
 
         if (board.Get(move.Row, move.Col) is not null)
+        {
             throw new DomainException("TicTacToe.CellOccupied", $"Cell ({move.Row},{move.Col}) is already occupied.");
+        }
 
         board.Set(move.Row, move.Col, mark);
 
@@ -56,7 +60,9 @@ public sealed class TicTacToeProcessor : IGameProcessor
     private static (int Row, int Col) ParseMove(string? payload)
     {
         if (string.IsNullOrWhiteSpace(payload))
+        {
             throw new DomainException("TicTacToe.InvalidMove", "Move payload is required.");
+        }
 
         try
         {
@@ -79,7 +85,9 @@ public sealed record TicTacToeConfig(int BoardSize, Guid XPlayerId, Guid OPlayer
     public static TicTacToeConfig FromJson(string json)
     {
         if (string.IsNullOrWhiteSpace(json) || json == "{}")
+        {
             throw new DomainException("TicTacToe.MissingConfig", "Tic-Tac-Toe requires boardSize, xPlayerId and oPlayerId.");
+        }
 
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -101,7 +109,9 @@ public sealed class TicTacToeBoard
     {
         var board = new TicTacToeBoard(size);
         if (string.IsNullOrWhiteSpace(json) || json == "{}")
+        {
             return board;
+        }
 
         using var doc = JsonDocument.Parse(json);
         var cells = doc.RootElement.GetProperty("cells");
@@ -124,8 +134,13 @@ public sealed class TicTacToeBoard
     public bool IsFull()
     {
         foreach (var cell in _grid)
+        {
             if (cell is null)
+            {
                 return false;
+            }
+        }
+
         return true;
     }
 
@@ -136,13 +151,27 @@ public sealed class TicTacToeBoard
         // Rows and columns.
         for (var i = 0; i < size; i++)
         {
-            if (LineWins(i, 0, 0, 1)) return _grid[i, 0];
-            if (LineWins(0, i, 1, 0)) return _grid[0, i];
+            if (LineWins(i, 0, 0, 1))
+            {
+                return _grid[i, 0];
+            }
+
+            if (LineWins(0, i, 1, 0))
+            {
+                return _grid[0, i];
+            }
         }
 
         // Diagonals.
-        if (LineWins(0, 0, 1, 1)) return _grid[0, 0];
-        if (LineWins(0, size - 1, 1, -1)) return _grid[0, size - 1];
+        if (LineWins(0, 0, 1, 1))
+        {
+            return _grid[0, 0];
+        }
+
+        if (LineWins(0, size - 1, 1, -1))
+        {
+            return _grid[0, size - 1];
+        }
 
         return null;
     }
@@ -152,12 +181,16 @@ public sealed class TicTacToeBoard
         var size = _grid.GetLength(0);
         var first = _grid[startRow, startCol];
         if (first is null)
+        {
             return false;
+        }
 
         for (var i = 1; i < size; i++)
         {
             if (_grid[startRow + i * dRow, startCol + i * dCol] != first)
+            {
                 return false;
+            }
         }
         return true;
     }
@@ -167,8 +200,12 @@ public sealed class TicTacToeBoard
         var size = _grid.GetLength(0);
         var cells = new string?[size * size];
         for (var row = 0; row < size; row++)
+        {
             for (var col = 0; col < size; col++)
+            {
                 cells[row * size + col] = _grid[row, col];
+            }
+        }
 
         return JsonSerializer.Serialize(new { cells });
     }

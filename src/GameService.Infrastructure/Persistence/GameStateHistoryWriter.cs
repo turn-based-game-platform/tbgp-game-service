@@ -17,14 +17,18 @@ public sealed class GameStateHistoryWriter : IStateHistoryWriter
     public async Task WriteTransitionAsync(DbContext context, EntityEntry entry, CancellationToken ct)
     {
         if (entry.Entity is not GameSession session)
+        {
             return;
+        }
 
         var db = (GameDbContext)context;
 
         foreach (var transition in session.StateHistory)
         {
             if (await db.SessionStateHistory.AnyAsync(h => h.Id == transition.Id, ct))
+            {
                 continue;
+            }
 
             await db.SessionStateHistory.AddAsync(transition, ct);
         }
@@ -32,7 +36,9 @@ public sealed class GameStateHistoryWriter : IStateHistoryWriter
         foreach (var turn in session.TurnHistory)
         {
             if (await db.TurnHistory.AnyAsync(h => h.Id == turn.Id, ct))
+            {
                 continue;
+            }
 
             await db.TurnHistory.AddAsync(turn, ct);
         }

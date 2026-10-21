@@ -58,9 +58,14 @@ public sealed class InviteAcceptedConsumerTests
     public async Task OneTimeTearDown()
     {
         if (_harness is not null)
+        {
             await _harness.Stop();
+        }
+
         if (_provider is not null)
+        {
             await _provider.DisposeAsync();
+        }
     }
 
     [Test]
@@ -130,7 +135,9 @@ public sealed class InviteAcceptedConsumerTests
                 .Include(s => s.Participants)
                 .FirstOrDefaultAsync(s => s.OriginId == inviteId);
             if (session is not null)
+            {
                 return session;
+            }
 
             await Task.Delay(100);
         }

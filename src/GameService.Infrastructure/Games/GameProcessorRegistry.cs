@@ -14,7 +14,9 @@ public sealed class GameProcessorRegistry(IEnumerable<IGameProcessor> processors
     public IGameProcessor Get(string gameType)
     {
         if (_processors.TryGetValue(gameType, out var processor))
+        {
             return processor;
+        }
 
         throw new InvalidOperationException($"No game processor registered for game type '{gameType}'.");
     }
