@@ -53,6 +53,7 @@ try
     app.UseAuthentication();
     app.UseAuthorization();
     app.MapGameEndpoints();
+    app.MapPlatformVersion("game-service");
     app.UsePlatformWeb();
 
     // Apply EF Core migrations with a PostgreSQL advisory lock (blueprint §8.5).
