@@ -1,0 +1,147 @@
+using FluentAssertions;
+using MassTransit;
+using MassTransit.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using NUnit.Framework;
+using Platform.Shared.Contracts.ChatService;
+using Platform.Shared.Infrastructure;
+using Platform.Shared.Kernel.Abstractions;
+using TurnBasedGame.GameService.Application.Consumers;
+using TurnBasedGame.GameService.Domain.Entities;
+using TurnBasedGame.GameService.Domain.Games;
+using TurnBasedGame.GameService.Infrastructure;
+using TurnBasedGame.GameService.Infrastructure.Data;
+
+namespace TurnBasedGame.GameService.Integration.Tests;
+
+/// <summary>
+/// Verifies the InviteAcceptedConsumer path (in-memory bus + real PostgreSQL):
+/// publishing chat-service.invite-accepted creates and persists a GameSession.
+/// </summary>
+[TestFixture]
+public sealed class InviteAcceptedConsumerTests
+{
+    private ServiceProvider _provider = null!;
+    private ITestHarness _harness = null!;
+
+    [OneTimeSetUp]
+    public async Task OneTimeSetUp()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:Default"] = SharedTestInfrastructure.ConnectionString
+            })
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IConfiguration>(configuration);
+        services.AddGameInfrastructure(configuration);
+        services.AddScoped<ICurrentUserProvider, TestCurrentUserProvider>();
+        services.AddMassTransitTestHarness(cfg => cfg.AddConsumer<InviteAcceptedConsumer>());
+
+        _provider = services.BuildServiceProvider(true);
+
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        await db.Database.MigrateAsync();
+
+        // Start the harness once for the whole fixture (start/stop per test is racy).
+        _harness = _provider.GetRequiredService<ITestHarness>();
+        await _harness.Start();
+    }
+
+    [OneTimeTearDown]
+    public async Task OneTimeTearDown()
+    {
+        if (_harness is not null)
+        {
+            await _harness.Stop();
+        }
+
+        if (_provider is not null)
+        {
+            await _provider.DisposeAsync();
+        }
+    }
+
+    [Test]
+    public async Task InviteAccepted_ShouldCreateAndPersistGameSession()
+    {
+        var inviterId = Guid.CreateVersion7();
+        var inviteeId = Guid.CreateVersion7();
+        var inviteId = Guid.CreateVersion7();
+
+        await _harness.Bus.Publish(new InviteAcceptedEvent
+        {
+            EventId = Guid.CreateVersion7(),
+            OccurredAtUtc = DateTime.UtcNow,
+            CorrelationId = Guid.CreateVersion7(),
+            InviteId = inviteId,
+            ConversationId = Guid.CreateVersion7(),
+            InviterId = inviterId,
+            InviteeId = inviteeId,
+            ProposedConfig = "{}"
+        });
+
+        // Wait for the consumer to persist the session (poll the DB, don't rely on
+        // Consumed.Any which accumulates across tests on a shared harness).
+        var session = await WaitForSessionAsync(inviteId, TimeSpan.FromSeconds(10));
+
+        session.Should().NotBeNull("the consumer should persist a GameSession for the accepted invite");
+        session!.Status.Should().Be(GameSessionStatus.InProgress);
+        session.Participants.Should().HaveCount(2);
+        session.Participants.Select(p => p.PlayerId).Should().Contain(new[] { inviterId, inviteeId });
+        session.CurrentTurnParticipantId.Should().Be(inviterId, "the inviter moves first");
+    }
+
+    [Test]
+    public async Task InviteAccepted_WithTicTacToeConfig_ShouldCreateTicTacToeSession()
+    {
+        var inviterId = Guid.CreateVersion7();
+        var inviteeId = Guid.CreateVersion7();
+        var inviteId = Guid.CreateVersion7();
+
+        await _harness.Bus.Publish(new InviteAcceptedEvent
+        {
+            EventId = Guid.CreateVersion7(),
+            OccurredAtUtc = DateTime.UtcNow,
+            CorrelationId = Guid.CreateVersion7(),
+            InviteId = inviteId,
+            ConversationId = Guid.CreateVersion7(),
+            InviterId = inviterId,
+            InviteeId = inviteeId,
+            ProposedConfig = """{"gameType":"tictactoe","boardSize":3}"""
+        });
+
+        var session = await WaitForSessionAsync(inviteId, TimeSpan.FromSeconds(10));
+
+        session.Should().NotBeNull();
+        session!.GameType.Should().Be(TicTacToeProcessor.GameTypeKey);
+        session.ConfigJson.Should().Contain("xPlayerId");
+    }
+
+    private async Task<GameSession?> WaitForSessionAsync(Guid inviteId, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            using var scope = _provider.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var session = await db.GameSessions
+                .Include(s => s.Participants)
+                .FirstOrDefaultAsync(s => s.OriginId == inviteId);
+            if (session is not null)
+            {
+                return session;
+            }
+
+            await Task.Delay(100);
+        }
+
+        return null;
+    }
+}

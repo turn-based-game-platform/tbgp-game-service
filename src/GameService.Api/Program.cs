@@ -1,0 +1,76 @@
+using FluentValidation;
+using MediatR;
+using Platform.Shared.Caching;
+using Platform.Shared.Infrastructure;
+using Platform.Shared.Infrastructure.Persistence;
+using Platform.Shared.Security;
+using Platform.Shared.Web;
+using Serilog;
+using TurnBasedGame.GameService.Api.Endpoints;
+using TurnBasedGame.GameService.Application.Commands.MakeTurn;
+using TurnBasedGame.GameService.Application.Validation;
+using TurnBasedGame.GameService.Infrastructure;
+using TurnBasedGame.GameService.Infrastructure.Data;
+
+LoggingExtensions.ConfigurePlatformBootstrapLogger();
+
+try
+{
+    var builder = WebApplication.CreateBuilder(args);
+
+    builder.UsePlatformSerilog();
+
+    builder.Services.AddEndpointsApiExplorer();
+    builder.Services.AddPlatformOpenApi();
+
+    builder.Services.AddGameInfrastructure(builder.Configuration);
+    builder.Services.AddGameMessaging(builder.Configuration);
+
+    // Shared Redis for read-through game-session caching (IPlatformCache) + eviction collector.
+    builder.Services.AddPlatformRedis(builder.Configuration);
+
+    builder.Services.AddPlatformSecurity(
+        builder.Configuration["Auth:Authority"] ?? "http://localhost:5100",
+        builder.Configuration["Auth:Audience"] ?? "turn-based-game-platform",
+        builder.Configuration.GetValue<bool>("Auth:RequireHttpsMetadata"));
+
+    builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(MakeTurnCommand).Assembly));
+    builder.Services.AddValidatorsFromAssembly(typeof(MakeTurnCommand).Assembly);
+    builder.Services.AddPlatformBehaviors(withCacheInvalidation: true);
+    builder.Services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
+
+    builder.Services.AddPlatformWeb();
+
+    var app = builder.Build();
+
+    app.UsePlatformRequestLogging();
+
+    if (app.Environment.IsDevelopment())
+    {
+        app.UsePlatformSwagger();
+    }
+
+    app.UseAuthentication();
+    app.UseAuthorization();
+    app.MapGameEndpoints();
+    app.MapPlatformVersion("game-service");
+    app.UsePlatformWeb();
+
+    // Apply EF Core migrations with a PostgreSQL advisory lock (blueprint §8.5).
+    app.ApplyMigrations<GameDbContext>();
+
+    app.Run();
+}
+catch (Exception ex)
+{
+    Log.Fatal(ex, "Application terminated unexpectedly");
+}
+finally
+{
+    Log.CloseAndFlush();
+}
+
+/// <summary>
+/// Exposed for integration tests (WebApplicationFactory).
+/// </summary>
+public partial class Program { }
