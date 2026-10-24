@@ -14,6 +14,7 @@ public sealed class GameSessionRepository(GameDbContext context) : IGameSessionR
 
     public async Task<List<GameSession>> GetByParticipantIdAsync(Guid playerId, CancellationToken ct = default)
         => await context.GameSessions
+            .AsNoTracking()
             .Include(s => s.Participants)
             .Where(s => s.Participants.Any(p => p.PlayerId == playerId))
             .OrderByDescending(s => s.CreatedAtUtc)
@@ -21,6 +22,7 @@ public sealed class GameSessionRepository(GameDbContext context) : IGameSessionR
 
     public async Task<List<GameSession>> GetActiveAsync(CancellationToken ct = default)
         => await context.GameSessions
+            .AsNoTracking()
             .Include(s => s.Participants)
             .Where(s => s.Status == GameSessionStatus.InProgress)
             .OrderByDescending(s => s.CreatedAtUtc)
@@ -37,12 +39,14 @@ public sealed class TurnHistoryRepository(GameDbContext context) : ITurnHistoryR
 {
     public async Task<List<TurnHistory>> GetBySessionIdAsync(Guid sessionId, CancellationToken ct = default)
         => await context.TurnHistory
+            .AsNoTracking()
             .Where(t => t.GameSessionId == sessionId)
             .OrderBy(t => t.StepNumber)
             .ToListAsync(ct);
 
     public async Task<List<SessionStateHistory>> GetStateHistoryBySessionIdAsync(Guid sessionId, CancellationToken ct = default)
         => await context.SessionStateHistory
+            .AsNoTracking()
             .Where(s => s.GameSessionId == sessionId)
             .OrderBy(s => s.StepNumber)
             .ToListAsync(ct);
