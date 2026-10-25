@@ -4,7 +4,7 @@
 .NET 10 microservice — Clean Architecture / DDD / CQRS. Turn-based game session orchestrator with a pluggable game-processor architecture.
 
 ## Domain Responsibility
-Owns the `GameSession` stateful process (Setup → InProgress → Finished/Aborted): participant registration, round-robin turn switching, turn/state history journals, rollback. No game rules in MVP — concrete games are pluggable processors.
+Owns the `GameSession` stateful process (Setup → InProgress → Finished/Aborted): participant registration, processor-driven turn switching (the processor returns the next turn), turn/state history journals, rollback. The orchestrator knows **no** game rules; concrete games are pluggable processors. Two ship today: `stub` (default, EndTurn/Finish, no rules) and a real `tictactoe` (move/win/draw). A server-authoritative redesign (per-player views, explicit outcome, Setup phase, more games) is the next phase — see `architecture-docs/projects/turn-based-game-platform/game-architecture.en.md`.
 
 ## Technology Stack
 - **Runtime:** .NET 10, C# 14
@@ -45,7 +45,7 @@ Owns the `GameSession` stateful process (Setup → InProgress → Finished/Abort
 ## Architectural Rules
 - **Clean Architecture layers:** Domain (no ext deps except Kernel) → Application (MediatR + FluentValidation) → Infrastructure (EF Core, repos, RabbitMQ/Outbox, processor registry) → Api (Minimal APIs, thin Program.cs)
 - **DDD Aggregates:** `GameSession` is the aggregate root; `SessionParticipant`, `TurnHistory`, `SessionStateHistory` are children. State changes only through explicit methods; no public setters.
-- **GameSession state machine:** `Setup → InProgress → Finished`. `Aborted` exists in the model but is unreachable in MVP. `force-finish` always → `Finished`.
+- **GameSession state machine:** `Setup → InProgress → Finished`. `Aborted` exists in the model but is currently unreachable (`force-finish` always → `Finished`); an explicit `GameOutcome` making it reachable is a next-phase item.
 - **Rollback:** restore state from `targetStepNumber`, mark superseded entries `IsSuperseded = true`, append `RolledBackTo` annotation. Never delete journal entries.
 - **Namespaces = folder hierarchy:** `TurnBasedGame.GameService.Domain.Entities.GameSession`
 - **Primary constructors** everywhere possible

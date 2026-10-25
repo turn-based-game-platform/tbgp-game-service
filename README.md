@@ -12,7 +12,7 @@ Turn-based game session orchestrator for the Turn-Based Game Platform. Owns the 
 
 ## Architecture
 - **Orchestrator** (`GameSession`) — lifecycle, turn switching, history, rollback.
-- **Game processors** (`IGameProcessor`) — pluggable game rules. MVP ships `StubGameProcessor` (EndTurn / Finish, no rules).
+- **Game processors** (`IGameProcessor`) — pluggable game rules. Two ship today: `stub` (default, EndTurn / Finish, no rules) and a real `tictactoe` (move / win / draw). The invite's `ProposedConfig.gameType` selects the game.
 
 ## Build & Run
 ```bash
@@ -26,7 +26,7 @@ dotnet run --project src/GameService.Api
 |---|---|---|
 | GET | /sessions/mine | My sessions |
 | GET | /sessions/{id} | Session details |
-| POST | /sessions/{id}/turns | Make a turn (`EndTurn` / `Finish`) |
+| POST | /sessions/{id}/turns | Make a turn: `{ "type": "EndTurn"\|"Finish"\|"Move", "payload"?: "<game JSON>" }` |
 | GET | /admin/sessions | All active sessions (admin) |
 | GET | /admin/sessions/{id}/history | Turn/state history (admin) |
 | POST | /admin/sessions/{id}/force-finish | Force-finish (admin) |
