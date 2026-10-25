@@ -16,6 +16,7 @@
     <PackageReference Include="Platform.Shared.Infrastructure" />
     <PackageReference Include="Platform.Shared.Messaging" />
     <PackageReference Include="Platform.Shared.Contracts" />
+    <PackageReference Include="TurnBasedGame.Contracts" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" />

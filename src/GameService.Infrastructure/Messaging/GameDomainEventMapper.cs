@@ -1,5 +1,5 @@
 using Platform.Shared.Contracts;
-using Platform.Shared.Contracts.GameService;
+using TurnBasedGame.Contracts.GameService;
 using Platform.Shared.Infrastructure.Persistence;
 using Platform.Shared.Kernel.Domain;
 using TurnBasedGame.GameService.Domain.Events;
