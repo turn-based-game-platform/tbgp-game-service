@@ -1,8 +1,11 @@
 using MediatR;
+using Platform.Shared.Kernel.Primitives;
 using Platform.Shared.Security;
+using Platform.Shared.Web;
 using TurnBasedGame.GameService.Application.Commands.ForceFinish;
 using TurnBasedGame.GameService.Application.Commands.MakeTurn;
 using TurnBasedGame.GameService.Application.Commands.Rollback;
+using TurnBasedGame.GameService.Application.Commands.SubmitSetup;
 using TurnBasedGame.GameService.Application.Dto;
 using TurnBasedGame.GameService.Application.Queries.GetAdminSessions;
 using TurnBasedGame.GameService.Application.Queries.GetMySessions;
@@ -20,6 +23,7 @@ public static class GameEndpoints
 
         group.MapGet("/mine", GetMySessions).RequireAuthorization();
         group.MapGet("/{id:guid}", GetSession).RequireAuthorization();
+        group.MapPost("/{id:guid}/setup", SubmitSetup).RequireAuthorization();
         group.MapPost("/{id:guid}/turns", MakeTurn).RequireAuthorization();
 
         app.MapGet("/admin/sessions", GetAdminSessions).RequireAuthorization("platform.admin");
@@ -52,7 +56,18 @@ public static class GameEndpoints
         return result is null ? Results.NotFound() : Results.Ok(result);
     }
 
-    private static async Task<IResult> MakeTurn(Guid id, MakeTurnRequest request, IMediator mediator, IUserContext userContext, CancellationToken ct)
+    private static async Task<IResult> SubmitSetup(Guid id, SubmitSetupRequest request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
+    {
+        if (!Guid.TryParse(userContext.UserId, out var userId))
+        {
+            return Results.Unauthorized();
+        }
+
+        var result = await mediator.Send(new SubmitSetupCommand(id, userId, request.Setup), ct);
+        return result.ToProblem(http);
+    }
+
+    private static async Task<IResult> MakeTurn(Guid id, MakeTurnRequest request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
         if (!Guid.TryParse(userContext.UserId, out var userId))
         {
@@ -69,11 +84,15 @@ public static class GameEndpoints
 
         if (action is null)
         {
-            return Results.BadRequest(new { error = "Action must be 'EndTurn', 'Finish' or 'Move'." });
+            // An unknown action value is a malformed request field (400), not a domain-rule violation.
+            // ProblemDetails shape (errors + errorCode) keeps it consistent with the other error paths.
+            return Results.ValidationProblem(
+                new Dictionary<string, string[]> { ["action"] = ["Action must be 'EndTurn', 'Finish' or 'Move'."] },
+                extensions: new Dictionary<string, object?> { ["errorCode"] = "General.Validation" });
         }
 
         var result = await mediator.Send(new MakeTurnCommand(id, userId, action), ct);
-        return result.IsSuccess ? Results.Ok() : Results.Conflict(result.Errors);
+        return result.ToProblem(http);
     }
 
     private static async Task<IResult> GetAdminSessions(IMediator mediator, CancellationToken ct)
@@ -88,7 +107,7 @@ public static class GameEndpoints
         return Results.Ok(new { turns, states });
     }
 
-    private static async Task<IResult> ForceFinish(Guid id, IMediator mediator, IUserContext userContext, CancellationToken ct)
+    private static async Task<IResult> ForceFinish(Guid id, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
         if (!Guid.TryParse(userContext.UserId, out var adminId))
         {
@@ -96,15 +115,16 @@ public static class GameEndpoints
         }
 
         var result = await mediator.Send(new ForceFinishCommand(id, adminId), ct);
-        return result.IsSuccess ? Results.Ok() : Results.Conflict(result.Errors);
+        return result.ToProblem(http);
     }
 
-    private static async Task<IResult> Rollback(Guid id, RollbackRequest request, IMediator mediator, CancellationToken ct)
+    private static async Task<IResult> Rollback(Guid id, RollbackRequest request, IMediator mediator, HttpContext http, CancellationToken ct)
     {
         var result = await mediator.Send(new RollbackCommand(id, request.TargetStepNumber), ct);
-        return result.IsSuccess ? Results.Ok() : Results.Conflict(result.Errors);
+        return result.ToProblem(http);
     }
 }
 
 public sealed record MakeTurnRequest(string Action, string? Payload = null);
+public sealed record SubmitSetupRequest(string Setup);
 public sealed record RollbackRequest(int TargetStepNumber);

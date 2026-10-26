@@ -12,7 +12,8 @@ Turn-based game session orchestrator for the Turn-Based Game Platform. Owns the 
 
 ## Architecture
 - **Orchestrator** (`GameSession`) — lifecycle, turn switching, history, rollback.
-- **Game processors** (`IGameProcessor`) — pluggable game rules. Two ship today: `stub` (default, EndTurn / Finish, no rules) and a real `tictactoe` (move / win / draw). The invite's `ProposedConfig.gameType` selects the game.
+- **Game processors** (`IGameProcessor`) — pluggable game rules. Four ship today: `stub` (default, EndTurn / Finish, no rules), `tictactoe` (move / win / draw), `battleship` (hidden state + server-validated setup phase, dynamic turn) and `reversi` (bracket-and-flip, auto-pass, disc majority). The invite's `ProposedConfig.gameType` selects the game.
+- **Server-authoritative:** per-player views (`GetPlayerView` — hidden info stripped server-side), a generic `RequiresSetup`/`ApplySetup` setup phase, an explicit `GameOutcome` (Decided / Draw / Aborted + per-player Standing / Rank / Score), and typed per-game wire contracts (`Config` / `Setup` / `Move` / `View` + shared `CellCoord`). Errors follow the platform typed contract (RFC 7807 `ProblemDetails` with `errorCode` / `params` / `traceId`).
 
 ## Build & Run
 ```bash

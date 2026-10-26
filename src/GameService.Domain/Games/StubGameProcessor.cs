@@ -1,3 +1,4 @@
+using Platform.Shared.Kernel.Primitives;
 using TurnBasedGame.GameService.Domain.Entities;
 
 namespace TurnBasedGame.GameService.Domain.Games;
@@ -12,6 +13,14 @@ public sealed class StubGameProcessor : IGameProcessor
     public const string GameTypeKey = "stub";
 
     public string GameType => GameTypeKey;
+
+    public bool RequiresSetup => false;
+
+    public SetupResult ApplySetup(GameState state, string setupJson, Guid playerId)
+        => throw new DomainException("Stub.NoSetup", "The stub game has no setup phase.");
+
+    // No hidden information: every player sees the full board.
+    public string GetPlayerView(GameState state, Guid targetPlayerId) => state.BoardState;
 
     public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId)
     {

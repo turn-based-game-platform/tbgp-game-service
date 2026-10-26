@@ -172,6 +172,9 @@ public sealed class GameSessionStateMachineTests
     private sealed class WinningStubProcessor(Guid winner) : IGameProcessor
     {
         public string GameType => "winning-stub";
+        public bool RequiresSetup => false;
+        public SetupResult ApplySetup(GameState state, string setupJson, Guid playerId) => throw new NotSupportedException();
+        public string GetPlayerView(GameState state, Guid targetPlayerId) => state.BoardState;
 
         public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId) =>
             new(winner, IsFinished: true, NewBoardState: state.BoardState,

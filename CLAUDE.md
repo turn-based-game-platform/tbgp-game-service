@@ -4,7 +4,7 @@
 .NET 10 microservice — Clean Architecture / DDD / CQRS. Turn-based game session orchestrator with a pluggable game-processor architecture.
 
 ## Domain Responsibility
-Owns the `GameSession` stateful process (Setup → InProgress → Finished/Aborted): participant registration, processor-driven turn switching (the processor returns the next turn), turn/state history journals, rollback. The orchestrator knows **no** game rules; concrete games are pluggable processors. Two ship today: `stub` (default, EndTurn/Finish, no rules) and a real `tictactoe` (move/win/draw). A server-authoritative redesign (per-player views, explicit outcome, Setup phase, more games) is the next phase — see `architecture-docs/projects/turn-based-game-platform/game-architecture.en.md`.
+Owns the `GameSession` stateful process (Setup → InProgress → Finished): participant registration, processor-driven turn switching (the processor returns the next turn), turn/state history journals, rollback. The orchestrator knows **no** game rules; concrete games are pluggable processors. Four ship today: `stub` (default, EndTurn/Finish, no rules), `tictactoe` (move/win/draw), `battleship` (hidden state + setup phase, dynamic turn) and `reversi` (bracket-and-flip, auto-pass, disc majority). The server-authoritative redesign — per-player views (`GetPlayerView`), explicit `GameOutcome`, a generic Setup phase, typed per-game wire contracts — **has shipped**; only the Variant A realtime push (per-player turn-made events) remains the next run. See `architecture-docs/projects/turn-based-game-platform/game-architecture.en.md`.
 
 ## Technology Stack
 - **Runtime:** .NET 10, C# 14
@@ -18,16 +18,18 @@ Owns the `GameSession` stateful process (Setup → InProgress → Finished/Abort
 ## Pluggable Game Architecture (core concept)
 
 - **Orchestrator** (`GameSession` aggregate) owns lifecycle, turn switching, history, rollback. It knows **nothing** about a specific game's rules.
-- **Game processor** (`IGameProcessor`) is a plugin that knows one game's rules. It is a pure function: `(GameState, TurnAction, playerId) → TurnResult`.
+- **Game processor** (`IGameProcessor`) is a plugin that knows one game's rules. Pure functions: `ApplyTurn(GameState, TurnAction, playerId) → TurnResult`, `ApplySetup(GameState, setupJson, playerId) → SetupResult` (only when `RequiresSetup`), `GetPlayerView(GameState, targetPlayerId) → string`.
 - **`GameState`** carries `BoardState` (JSON blob) — the game-specific state (board, pieces, last move). Opaque to the orchestrator; interpreted only by the processor.
+- **Wire contracts (per processor):** each game owns public DTO records (`Config`/`Setup`/`Move`/`View` in `<Game>Contracts.cs`) — the single source of truth for tests and the front-end `GameRenderer` (its one-to-one mirror). Processors (de)serialize through them under one JSON policy (`GameJson`: camelCase, case-insensitive). Shared primitive: `CellCoord(Row, Col)` (a 2D grid cell). The internal `BoardState` is **not** a contract and may differ from the view (hidden info). `GetPlayerView` is the anti-cheat boundary — the client only ever gets the view.
 - **`TurnResult`** returns `NewBoardState` (persisted back) + `NextTurnParticipantId` + `IsFinished` + a `GameOutcome?` (set on finish). The processor **authors the outcome** (win/draw/aborted + per-player `Standing`/`Rank`/`Score`); the orchestrator only persists it and raises the finished event.
 - **`GameType`** is an open string key (NOT an enum) so plugins self-register without touching the core.
 - **Registration:** add `services.AddSingleton<IGameProcessor, XxxProcessor>()` in `AddGameInfrastructure()`. `GameProcessorRegistry` auto-collects all processors by `GameType`.
 
 ### Adding a new game (checklist)
-1. Implement `IGameProcessor` with a unique `GameType` key.
-2. Register it: `services.AddSingleton<IGameProcessor, XxxProcessor>()`.
-3. Done — the orchestrator, commands and queries are untouched.
+1. Define its wire contract in `<Game>Contracts.cs` (`Config`/`Setup`/`Move`/`View` records; reuse `CellCoord` for 2D-grid games).
+2. Implement `IGameProcessor` with a unique `GameType` key, (de)serializing through those records.
+3. Register it: `services.AddSingleton<IGameProcessor, XxxProcessor>()`.
+4. Done — the orchestrator, commands and queries are untouched.
 
 ## Forbidden Patterns
 - **AutoMapper** — use explicit static `FromEntity()` factory methods
@@ -52,6 +54,7 @@ Owns the `GameSession` stateful process (Setup → InProgress → Finished/Abort
 - **UUIDv7 for all PKs:** `GuidV7.NewGuid()` from Kernel, never `Guid.NewGuid()`
 - **Persistence via `SaveChangesBehavior`:** `SaveChangesAsync()` is called exactly once, at the end of a command, by the platform `SaveChangesBehavior`. Handlers must NOT call `SaveChangesAsync()` themselves.
 - **Thin Program.cs:** config (connection string, RabbitMQ) is read inside `AddGameInfrastructure(IConfiguration)` / `AddGameMessaging(IConfiguration)`, not in Program.cs. Serilog bootstrap via `LoggingExtensions.ConfigurePlatformBootstrapLogger()` + `UsePlatformSerilog()`.
+- **Exception / error contract:** centralized `IExceptionHandler` (`Platform.Shared.Web`) maps `ValidationException`→400 and `DomainException`→HTTP status by its `DomainErrorKind` (`NotFound`→404, `Forbidden`→403, `Unauthorized`→401, `Validation`→422, `Conflict`→409), other→500 — all as RFC 7807 ProblemDetails with `errorCode`/`traceId`/`params`. Endpoints returning a `Result` use `result.ToProblem(http)` for the same envelope. Processor rule violations surface through the `GameSession` bridge as `Validation` (422); not-your-turn / wrong-lifecycle-state are `Conflict` (409); a non-participant is `Forbidden` (403).
 
 ## Naming Conventions
 - Solution: `GameService.sln`
@@ -64,7 +67,8 @@ Owns the `GameSession` stateful process (Setup → InProgress → Finished/Abort
 | Method | Route | Access |
 |---|---|---|
 | `GET` | `/sessions/mine` | Player |
-| `GET` | `/sessions/{id}` | Player (participant) |
+| `GET` | `/sessions/{id}` | Player (participant) — returns the caller's per-player view |
+| `POST` | `/sessions/{id}/setup` | Player (participant) — submit setup (games with `RequiresSetup`) |
 | `POST` | `/sessions/{id}/turns` | Player (participant, whose turn) |
 | `GET` | `/admin/sessions` | Admin (`platform.admin`) |
 | `GET` | `/admin/sessions/{id}/history` | Admin |

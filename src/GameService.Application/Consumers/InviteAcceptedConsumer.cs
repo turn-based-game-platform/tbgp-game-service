@@ -13,7 +13,9 @@ namespace TurnBasedGame.GameService.Application.Consumers;
 /// GameSessionStarted event is raised by the aggregate and published via Outbox.
 /// The invite's ProposedConfig carries the game type and its config (e.g. board size).
 /// </summary>
-public sealed class InviteAcceptedConsumer(IGameSessionRepository sessionRepo) : IConsumer<InviteAcceptedEvent>
+public sealed class InviteAcceptedConsumer(
+    IGameSessionRepository sessionRepo,
+    IGameProcessorRegistry processorRegistry) : IConsumer<InviteAcceptedEvent>
 {
     public async Task Consume(ConsumeContext<InviteAcceptedEvent> context)
     {
@@ -21,12 +23,17 @@ public sealed class InviteAcceptedConsumer(IGameSessionRepository sessionRepo) :
 
         var (gameType, configJson) = ResolveGame(msg.ProposedConfig, msg.InviterId, msg.InviteeId);
 
+        // Games with a setup phase (e.g. Battleship) are created in Setup and wait for placements;
+        // others start immediately. The processor knows which.
+        var requiresSetup = processorRegistry.Get(gameType).RequiresSetup;
+
         var session = GameSession.CreateFromInvite(
             msg.InviteId,
             gameType,
             configJson,
             msg.InviterId,
-            msg.InviteeId);
+            msg.InviteeId,
+            requiresSetup);
 
         await sessionRepo.AddAsync(session, context.CancellationToken);
         await sessionRepo.SaveChangesAsync(context.CancellationToken);
@@ -62,6 +69,16 @@ public sealed class InviteAcceptedConsumer(IGameSessionRepository sessionRepo) :
                         xPlayerId = inviterId,
                         oPlayerId = inviteeId
                     });
+                }
+                else if (gameType == BattleshipProcessor.GameTypeKey)
+                {
+                    var boardSize = root.TryGetProperty("boardSize", out var bs) ? bs.GetInt32() : BattleshipProcessor.MinSize;
+                    configJson = JsonSerializer.Serialize(new { boardSize });
+                }
+                else if (gameType == ReversiProcessor.GameTypeKey)
+                {
+                    var boardSize = root.TryGetProperty("boardSize", out var bs) ? bs.GetInt32() : ReversiProcessor.DefaultSize;
+                    configJson = JsonSerializer.Serialize(new { boardSize });
                 }
             }
             catch (JsonException)

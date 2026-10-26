@@ -27,7 +27,7 @@ public sealed class GameSessionCacheTests
         var inviter = Guid.CreateVersion7();
         var session = NewSession(inviter, Guid.CreateVersion7());
         var repo = new CountingRepository(session);
-        var handler = new GetSessionQueryHandler(repo, new InMemoryPlatformCache());
+        var handler = new GetSessionQueryHandler(repo, new StubRegistry(), new InMemoryPlatformCache());
 
         var first = await handler.Handle(new GetSessionQuery(session.Id, inviter), default);
         var second = await handler.Handle(new GetSessionQuery(session.Id, inviter), default);
@@ -42,7 +42,7 @@ public sealed class GameSessionCacheTests
     {
         var inviter = Guid.CreateVersion7();
         var session = NewSession(inviter, Guid.CreateVersion7());
-        var handler = new GetSessionQueryHandler(new CountingRepository(session), new InMemoryPlatformCache());
+        var handler = new GetSessionQueryHandler(new CountingRepository(session), new StubRegistry(), new InMemoryPlatformCache());
 
         await handler.Handle(new GetSessionQuery(session.Id, inviter), default);               // participant → caches
         var stranger = await handler.Handle(new GetSessionQuery(session.Id, Guid.CreateVersion7()), default);
@@ -58,7 +58,7 @@ public sealed class GameSessionCacheTests
         var repo = new CountingRepository(session);
         var cache = new InMemoryPlatformCache();
         var collector = new CacheEvictionCollector(cache);
-        var read = new GetSessionQueryHandler(repo, cache);
+        var read = new GetSessionQueryHandler(repo, new StubRegistry(), cache);
         var makeTurn = new MakeTurnCommandHandler(repo, new StubRegistry(), collector);
 
         await read.Handle(new GetSessionQuery(session.Id, inviter), default);                   // caches

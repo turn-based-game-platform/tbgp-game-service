@@ -66,12 +66,20 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
         string gameType,
         string configJson,
         Guid inviterId,
-        Guid inviteeId)
+        Guid inviteeId,
+        bool requiresSetup = false)
     {
         var session = new GameSession(GuidV7.NewGuid(), GameSessionOriginType.Invite, inviteId, gameType, configJson);
         session.AddParticipant(inviterId, 0);
         session.AddParticipant(inviteeId, 1);
-        session.Start();
+
+        // Games with a setup phase stay in Setup until all players submit a valid setup (then Start()).
+        // Games without one start immediately.
+        if (!requiresSetup)
+        {
+            session.Start();
+        }
+
         return session;
     }
 
@@ -110,9 +118,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
             return DomainErrors.GameSession.NotYourTurn(Id, playerId);
         }
 
-        var state = new GameState(
-            Id, GameType, _participants.Select(p => p.PlayerId).ToList(),
-            playerId, CurrentStepNumber, BoardState, ConfigJson);
+        var state = BuildState(playerId);
 
         TurnResult result;
         try
@@ -121,7 +127,9 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
         }
         catch (DomainException ex)
         {
-            return Result.Failure(new Error(ex.ErrorCode, ex.Message));
+            // A processor rejects a well-formed but illegal move → Validation (422). Carry the
+            // processor's code + parameters through so the frontend can localize with specifics.
+            return Result.Failure(new Error(ex.ErrorCode, ex.Message, ex.Parameters, DomainErrorKind.Validation));
         }
 
         CurrentStepNumber += 1;
@@ -144,6 +152,48 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
 
         return Result.Success();
     }
+
+    /// <summary>
+    /// Submits one player's setup during the Setup phase. Delegates validation to the game processor;
+    /// when the processor reports all setups complete, the game starts (Setup → InProgress). Valid only
+    /// while the session is in Setup.
+    /// </summary>
+    public Result SubmitSetup(IGameProcessor processor, Guid playerId, string setupJson)
+    {
+        if (Status != GameSessionStatus.Setup)
+        {
+            return DomainErrors.GameSession.NotInSetup(Id);
+        }
+
+        if (!HasParticipant(playerId))
+        {
+            return DomainErrors.GameSession.NotParticipant(Id, playerId);
+        }
+
+        SetupResult setup;
+        try
+        {
+            setup = processor.ApplySetup(BuildState(playerId), setupJson, playerId);
+        }
+        catch (DomainException ex)
+        {
+            // A processor rejects an invalid setup → Validation (422). Carry the processor's code +
+            // parameters through so the frontend can localize with specifics.
+            return Result.Failure(new Error(ex.ErrorCode, ex.Message, ex.Parameters, DomainErrorKind.Validation));
+        }
+
+        BoardState = setup.NewBoardState;
+        if (setup.AllReady)
+        {
+            Start();
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>Builds the opaque state snapshot handed to the processor.</summary>
+    private GameState BuildState(Guid currentTurn)
+        => new(Id, GameType, _participants.Select(p => p.PlayerId).ToList(), currentTurn, CurrentStepNumber, BoardState, ConfigJson);
 
     /// <summary>
     /// Admin force-finish. The admin may supply an explicit <paramref name="outcome"/> (award a win,

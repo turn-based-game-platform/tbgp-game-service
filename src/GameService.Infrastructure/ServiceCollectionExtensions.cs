@@ -30,6 +30,8 @@ public static class ServiceCollectionExtensions
         // Game processors (plugins). Add new game types here.
         services.AddSingleton<IGameProcessor, StubGameProcessor>();
         services.AddSingleton<IGameProcessor, TicTacToeProcessor>();
+        services.AddSingleton<IGameProcessor, BattleshipProcessor>();
+        services.AddSingleton<IGameProcessor, ReversiProcessor>();
         services.AddSingleton<IGameProcessorRegistry, GameProcessorRegistry>();
 
         return services;
