@@ -21,7 +21,8 @@ public sealed class GameSessionConfiguration : IEntityTypeConfiguration<GameSess
         builder.Property(x => x.ConfigJson).IsRequired().HasColumnType("jsonb").HasDefaultValue("{}");
         builder.Property(x => x.CreatedAtUtc).IsRequired();
         builder.Property(x => x.FinishedAtUtc);
-        builder.Property(x => x.WinnerId);
+        builder.Property(x => x.EndKind).HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.EndReason).HasMaxLength(100);
         builder.Property(x => x.CreatedBy).HasMaxLength(100);
         builder.Property(x => x.UpdatedAtUtc).IsRequired();
         builder.Property(x => x.UpdatedBy).HasMaxLength(100);
@@ -43,6 +44,9 @@ public sealed class GameSessionPlayerConfiguration : IEntityTypeConfiguration<Ga
         builder.Property(x => x.GameSessionId).IsRequired().HasColumnName("game_session_id");
         builder.Property(x => x.PlayerId).IsRequired();
         builder.Property(x => x.TurnOrder).IsRequired();
+        builder.Property(x => x.Standing).IsRequired().HasConversion<string>().HasMaxLength(20);
+        builder.Property(x => x.Rank);
+        builder.Property(x => x.Score).HasPrecision(18, 3);
         builder.HasIndex(x => x.GameSessionId);
         builder.HasIndex(x => x.PlayerId);
     }

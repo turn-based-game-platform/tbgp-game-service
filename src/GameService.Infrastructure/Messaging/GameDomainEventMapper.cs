@@ -31,11 +31,13 @@ public sealed class GameDomainEventMapper : IDomainEventMapper
             Action = e.Action,
             NextTurnParticipantId = e.NextTurnParticipantId
         },
+        // TODO (contracts bump): enrich GameSessionFinishedEvent with the full outcome
+        // (EndKind + Reason + per-player results). For now project to the current shape.
         GameSessionFinishedDomainEvent e => new GameSessionFinishedEvent
         {
             GameSessionId = e.GameSessionId,
-            FinalStatus = e.FinalStatus,
-            ParticipantIds = e.ParticipantIds
+            FinalStatus = e.EndKind.ToString(),
+            ParticipantIds = e.Results.Select(r => r.PlayerId).ToList()
         },
         _ => null
     };

@@ -71,7 +71,7 @@ public sealed class GameSessionStateMachineTests
     }
 
     [Test]
-    public void MakeTurn_WhenProcessorReturnsWinner_ShouldPersistWinnerId()
+    public void MakeTurn_WhenProcessorReturnsWinner_ShouldRecordDecidedOutcome()
     {
         var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), "winning-stub", "{}", InviterId, InviteeId);
 
@@ -79,7 +79,45 @@ public sealed class GameSessionStateMachineTests
 
         result.IsSuccess.Should().BeTrue();
         session.Status.Should().Be(GameSessionStatus.Finished);
-        session.WinnerId.Should().Be(InviterId);
+        session.EndKind.Should().Be(GameEndKind.Decided);
+        var winner = session.Participants.Single(p => p.PlayerId == InviterId);
+        winner.Standing.Should().Be(ParticipantStanding.Won);
+        winner.Rank.Should().Be(1);
+        session.Participants.Single(p => p.PlayerId == InviteeId).Standing.Should().Be(ParticipantStanding.Lost);
+    }
+
+    [Test]
+    public void StubFinish_ShouldRecordAbortedOutcome()
+    {
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
+
+        session.MakeTurn(_processor, InviterId, TurnAction.Finish);
+
+        session.EndKind.Should().Be(GameEndKind.Aborted);
+        session.Participants.Should().OnlyContain(p => p.Standing == ParticipantStanding.Undecided);
+    }
+
+    [Test]
+    public void ForceFinish_WithoutOutcome_ShouldRecordAborted()
+    {
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
+
+        session.ForceFinish(Guid.CreateVersion7());
+
+        session.Status.Should().Be(GameSessionStatus.Finished);
+        session.EndKind.Should().Be(GameEndKind.Aborted);
+        session.EndReason.Should().Be("AdminForceFinish");
+    }
+
+    [Test]
+    public void ForceFinish_WithExplicitDraw_ShouldRecordDraw()
+    {
+        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
+
+        session.ForceFinish(Guid.CreateVersion7(), GameOutcome.Draw([InviterId, InviteeId], "AdminDraw"));
+
+        session.EndKind.Should().Be(GameEndKind.Draw);
+        session.Participants.Should().OnlyContain(p => p.Standing == ParticipantStanding.Drew);
     }
 
     [Test]
@@ -130,12 +168,13 @@ public sealed class GameSessionStateMachineTests
         result.Errors[0].Code.Should().Be("GameSession.InvalidTargetStep");
     }
 
-    /// <summary>Processor that declares a winner and finishes on any action.</summary>
+    /// <summary>Processor that declares a single winner and finishes on any action.</summary>
     private sealed class WinningStubProcessor(Guid winner) : IGameProcessor
     {
         public string GameType => "winning-stub";
 
         public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId) =>
-            new(playerId, IsFinished: true, NewBoardState: state.BoardState, WinnerId: winner);
+            new(winner, IsFinished: true, NewBoardState: state.BoardState,
+                Outcome: GameOutcome.SingleWinner(winner, state.ParticipantIds.Where(p => p != winner)));
     }
 }

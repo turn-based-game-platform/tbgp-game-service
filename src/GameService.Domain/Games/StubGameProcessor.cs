@@ -17,7 +17,9 @@ public sealed class StubGameProcessor : IGameProcessor
     {
         if (action.Type == TurnAction.Finish.Type)
         {
-            return new TurnResult(playerId, IsFinished: true, NewBoardState: state.BoardState);
+            // The stub has no rules, so finishing yields no sporting result.
+            return new TurnResult(playerId, IsFinished: true, NewBoardState: state.BoardState,
+                Outcome: GameOutcome.Aborted(state.ParticipantIds, "StubFinish"));
         }
 
         // EndTurn (or any other action): round-robin to the next participant.

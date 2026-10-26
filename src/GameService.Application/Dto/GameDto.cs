@@ -13,7 +13,8 @@ public sealed record GameSessionDto
     public int CurrentStepNumber { get; init; }
     public string BoardState { get; init; } = null!;
     public string ConfigJson { get; init; } = null!;
-    public Guid? WinnerId { get; init; }
+    public string? EndKind { get; init; }
+    public string? EndReason { get; init; }
     public DateTime CreatedAtUtc { get; init; }
     public DateTime? FinishedAtUtc { get; init; }
     public IReadOnlyList<GameSessionPlayerDto> Participants { get; init; } = [];
@@ -29,7 +30,8 @@ public sealed record GameSessionDto
         CurrentStepNumber = entity.CurrentStepNumber,
         BoardState = entity.BoardState,
         ConfigJson = entity.ConfigJson,
-        WinnerId = entity.WinnerId,
+        EndKind = entity.EndKind?.ToString(),
+        EndReason = entity.EndReason,
         CreatedAtUtc = entity.CreatedAtUtc,
         FinishedAtUtc = entity.FinishedAtUtc,
         Participants = entity.Participants.Select(GameSessionPlayerDto.FromEntity).ToList()
@@ -41,12 +43,18 @@ public sealed record GameSessionPlayerDto
     public Guid Id { get; init; }
     public Guid PlayerId { get; init; }
     public int TurnOrder { get; init; }
+    public string Standing { get; init; } = null!;
+    public int? Rank { get; init; }
+    public decimal? Score { get; init; }
 
     public static GameSessionPlayerDto FromEntity(GameSessionPlayer entity) => new()
     {
         Id = entity.Id,
         PlayerId = entity.PlayerId,
-        TurnOrder = entity.TurnOrder
+        TurnOrder = entity.TurnOrder,
+        Standing = entity.Standing.ToString(),
+        Rank = entity.Rank,
+        Score = entity.Score
     };
 }
 

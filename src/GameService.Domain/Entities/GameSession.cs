@@ -29,7 +29,12 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     public string ConfigJson { get; private set; } = "{}";
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime? FinishedAtUtc { get; private set; }
-    public Guid? WinnerId { get; private set; }
+
+    /// <summary>How the game ended (set on finish). Null while not finished.</summary>
+    public GameEndKind? EndKind { get; private set; }
+
+    /// <summary>Open, game- or platform-specific reason code for the ending (display/history). Null otherwise.</summary>
+    public string? EndReason { get; private set; }
 
     // IAuditable
     DateTime IAuditable.CreatedAtUtc { get => CreatedAtUtc; set => CreatedAtUtc = value; }
@@ -125,7 +130,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
 
         if (result.IsFinished)
         {
-            WinnerId = result.WinnerId;
+            ApplyOutcome(result.Outcome ?? GameOutcome.Aborted(_participants.Select(p => p.PlayerId)));
             FinishInternal(playerId, SessionTransitionType.Normal);
         }
         else
@@ -140,14 +145,19 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
         return Result.Success();
     }
 
-    /// <summary>Admin force-finish. Always leads to Finished, never Aborted.</summary>
-    public Result ForceFinish(Guid adminId)
+    /// <summary>
+    /// Admin force-finish. The admin may supply an explicit <paramref name="outcome"/> (award a win,
+    /// declare a draw); when omitted the game is recorded as <see cref="GameEndKind.Aborted"/> (no
+    /// result). The session always ends in status <c>Finished</c>; how it ended lives in the outcome.
+    /// </summary>
+    public Result ForceFinish(Guid adminId, GameOutcome? outcome = null)
     {
         if (Status != GameSessionStatus.InProgress)
         {
             return DomainErrors.GameSession.NotInProgress(Id);
         }
 
+        ApplyOutcome(outcome ?? GameOutcome.Aborted(_participants.Select(p => p.PlayerId), "AdminForceFinish"));
         FinishInternal(adminId, SessionTransitionType.ForceFinished);
         return Result.Success();
     }
@@ -196,6 +206,18 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
         return Result.Success();
     }
 
+    /// <summary>Records the game outcome: session-level kind/reason + each participant's result slice.</summary>
+    private void ApplyOutcome(GameOutcome outcome)
+    {
+        EndKind = outcome.Kind;
+        EndReason = outcome.Reason;
+        foreach (var r in outcome.Results)
+        {
+            var participant = _participants.FirstOrDefault(p => p.PlayerId == r.PlayerId);
+            participant?.ApplyResult(r.Standing, r.Rank, r.Score);
+        }
+    }
+
     private void FinishInternal(Guid triggeredBy, SessionTransitionType transitionType)
     {
         var from = Status;
@@ -205,7 +227,10 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
             Id, CurrentStepNumber, from, Status, transitionType, triggeredBy));
 
         AddDomainEvent(new GameSessionFinishedDomainEvent(
-            Id, Status.ToString(), _participants.Select(p => p.PlayerId).ToList()));
+            Id,
+            EndKind ?? GameEndKind.Aborted,
+            EndReason,
+            _participants.Select(p => new ParticipantResult(p.PlayerId, p.Standing, p.Rank, p.Score)).ToList()));
     }
 
     public bool HasParticipant(Guid playerId) => _participants.Any(p => p.PlayerId == playerId);

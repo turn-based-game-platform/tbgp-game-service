@@ -19,7 +19,9 @@ public sealed class TicTacToeProcessor : IGameProcessor
     {
         if (action.Type == TurnAction.Finish.Type)
         {
-            return new TurnResult(playerId, IsFinished: true, NewBoardState: state.BoardState);
+            // A player ending the game early, with no three-in-a-row, = abandon (no result).
+            return new TurnResult(playerId, IsFinished: true, NewBoardState: state.BoardState,
+                Outcome: GameOutcome.Aborted(state.ParticipantIds, "Finished"));
         }
 
         if (action.Type != "Move")
@@ -44,13 +46,15 @@ public sealed class TicTacToeProcessor : IGameProcessor
         if (winner is not null)
         {
             var winnerId = winner == "X" ? config.XPlayerId : config.OPlayerId;
-            return new TurnResult(winnerId, IsFinished: true, NewBoardState: board.ToJson(), WinnerId: winnerId);
+            var losers = state.ParticipantIds.Where(p => p != winnerId);
+            return new TurnResult(winnerId, IsFinished: true, NewBoardState: board.ToJson(),
+                Outcome: GameOutcome.SingleWinner(winnerId, losers, "ThreeInARow"));
         }
 
         if (board.IsFull())
         {
-            // Draw — no winner.
-            return new TurnResult(playerId, IsFinished: true, NewBoardState: board.ToJson());
+            return new TurnResult(playerId, IsFinished: true, NewBoardState: board.ToJson(),
+                Outcome: GameOutcome.Draw(state.ParticipantIds, "BoardFull"));
         }
 
         var next = playerId == config.XPlayerId ? config.OPlayerId : config.XPlayerId;

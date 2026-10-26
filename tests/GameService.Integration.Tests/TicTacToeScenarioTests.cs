@@ -107,7 +107,9 @@ public sealed class TicTacToeScenarioTests
         dto.Should().NotBeNull();
         dto!.Status.Should().Be("Finished");
         dto.CurrentStepNumber.Should().Be(5);
-        dto.WinnerId.Should().Be(xPlayerId, "X won on the diagonal");
+        dto.EndKind.Should().Be("Decided", "X won on the diagonal");
+        dto.Participants.Single(p => p.PlayerId == xPlayerId).Standing.Should().Be("Won");
+        dto.Participants.Single(p => p.PlayerId == oPlayerId).Standing.Should().Be("Lost");
 
         // The board state should reflect X's winning diagonal.
         var persisted = await db.GameSessions.FirstAsync(s => s.Id == session.Id);
