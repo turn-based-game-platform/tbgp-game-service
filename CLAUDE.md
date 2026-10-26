@@ -20,7 +20,7 @@ Owns the `GameSession` stateful process (Setup → InProgress → Finished/Abort
 - **Orchestrator** (`GameSession` aggregate) owns lifecycle, turn switching, history, rollback. It knows **nothing** about a specific game's rules.
 - **Game processor** (`IGameProcessor`) is a plugin that knows one game's rules. It is a pure function: `(GameState, TurnAction, playerId) → TurnResult`.
 - **`GameState`** carries `BoardState` (JSON blob) — the game-specific state (board, pieces, last move). Opaque to the orchestrator; interpreted only by the processor.
-- **`TurnResult`** returns `NewBoardState` (persisted back) + `NextTurnParticipantId` + `IsFinished` + `WinnerId?`.
+- **`TurnResult`** returns `NewBoardState` (persisted back) + `NextTurnParticipantId` + `IsFinished` + a `GameOutcome?` (set on finish). The processor **authors the outcome** (win/draw/aborted + per-player `Standing`/`Rank`/`Score`); the orchestrator only persists it and raises the finished event.
 - **`GameType`** is an open string key (NOT an enum) so plugins self-register without touching the core.
 - **Registration:** add `services.AddSingleton<IGameProcessor, XxxProcessor>()` in `AddGameInfrastructure()`. `GameProcessorRegistry` auto-collects all processors by `GameType`.
 
@@ -45,7 +45,7 @@ Owns the `GameSession` stateful process (Setup → InProgress → Finished/Abort
 ## Architectural Rules
 - **Clean Architecture layers:** Domain (no ext deps except Kernel) → Application (MediatR + FluentValidation) → Infrastructure (EF Core, repos, RabbitMQ/Outbox, processor registry) → Api (Minimal APIs, thin Program.cs)
 - **DDD Aggregates:** `GameSession` is the aggregate root; `SessionParticipant`, `TurnHistory`, `SessionStateHistory` are children. State changes only through explicit methods; no public setters.
-- **GameSession state machine:** `Setup → InProgress → Finished`. `Aborted` exists in the model but is currently unreachable (`force-finish` always → `Finished`); an explicit `GameOutcome` making it reachable is a next-phase item.
+- **GameSession state machine:** `Setup → InProgress → Finished`. The lifecycle `Status` is always `Finished` when a game ends; **how** it ended is the `GameOutcome.EndKind` (`Decided`/`Draw`/`Aborted`) on the session (an aborted game = `Finished` + `EndKind=Aborted`). The legacy `Status.Aborted` enum value is now unused (the outcome kind supersedes it). `force-finish` records an explicit outcome (admin award/draw), defaulting to `Aborted`.
 - **Rollback:** restore state from `targetStepNumber`, mark superseded entries `IsSuperseded = true`, append `RolledBackTo` annotation. Never delete journal entries.
 - **Namespaces = folder hierarchy:** `TurnBasedGame.GameService.Domain.Entities.GameSession`
 - **Primary constructors** everywhere possible
