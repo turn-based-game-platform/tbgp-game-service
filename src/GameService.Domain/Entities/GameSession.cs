@@ -209,7 +209,9 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     /// <summary>
     /// Admin force-finish. The admin may supply an explicit <paramref name="outcome"/> (award a win,
     /// declare a draw); when omitted the game is recorded as <see cref="GameEndKind.Aborted"/> (no
-    /// result). The session always ends in status <c>Finished</c>; how it ended lives in the outcome.
+    /// result). A supplied outcome must name every participant exactly once — it comes from outside the
+    /// game's rules, so it is checked here rather than trusted. The session always ends in status
+    /// <c>Finished</c>; how it ended lives in the outcome.
     /// </summary>
     public Result ForceFinish(Guid adminId, GameOutcome? outcome = null)
     {
@@ -218,9 +220,23 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
             return DomainErrors.GameSession.NotInProgress(Id);
         }
 
-        ApplyOutcome(outcome ?? GameOutcome.Aborted(_participants.Select(p => p.PlayerId), "AdminForceFinish"));
+        if (outcome is not null && !NamesEachParticipantOnce(outcome))
+        {
+            return DomainErrors.GameSession.InvalidOutcome(Id);
+        }
+
+        ApplyOutcome(outcome ?? GameOutcome.Aborted(_participants.Select(p => p.PlayerId), AdminEndReasons.ForceFinish));
         FinishInternal(adminId, SessionTransitionType.ForceFinished);
         return Result.Success();
+    }
+
+    // Nobody left without a result, nobody from outside the session, nobody twice.
+    private bool NamesEachParticipantOnce(GameOutcome outcome)
+    {
+        var named = outcome.Results.Select(r => r.PlayerId).ToList();
+        return named.Count == _participants.Count
+            && named.Distinct().Count() == named.Count
+            && named.All(id => _participants.Any(p => p.PlayerId == id));
     }
 
     /// <summary>

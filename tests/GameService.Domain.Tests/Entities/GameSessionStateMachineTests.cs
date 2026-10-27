@@ -207,10 +207,37 @@ public sealed class GameSessionStateMachineTests
     {
         var session = NewStubSession();
 
-        session.ForceFinish(Guid.CreateVersion7(), GameOutcome.Draw([InviterId, InviteeId], "AdminDraw"));
+        session.ForceFinish(Guid.CreateVersion7(), GameOutcome.Draw([InviterId, InviteeId], AdminEndReasons.Draw));
 
         session.EndKind.Should().Be(GameEndKind.Draw);
         session.Participants.Should().OnlyContain(p => p.Standing == ParticipantStanding.Drew);
+    }
+
+    [Test]
+    public void ForceFinish_WithAnOutcomeAwardingAStranger_ShouldFail_AndLeaveTheGameInProgress()
+    {
+        var session = NewStubSession();
+        var stranger = Guid.CreateVersion7();
+
+        var result = session.ForceFinish(Guid.CreateVersion7(),
+            GameOutcome.SingleWinner(stranger, [InviterId, InviteeId], AdminEndReasons.Award));
+
+        result.IsSuccess.Should().BeFalse();
+        result.Errors.Should().ContainSingle(e => e.Code == "GameSession.InvalidOutcome");
+        session.Status.Should().Be(GameSessionStatus.InProgress);
+        session.EndKind.Should().BeNull();
+    }
+
+    [Test]
+    public void ForceFinish_WithAnOutcomeLeavingAParticipantOut_ShouldFail()
+    {
+        var session = NewStubSession();
+
+        var result = session.ForceFinish(Guid.CreateVersion7(), GameOutcome.Draw([InviterId], AdminEndReasons.Draw));
+
+        result.IsSuccess.Should().BeFalse();
+        result.Errors.Should().ContainSingle(e => e.Code == "GameSession.InvalidOutcome");
+        session.Status.Should().Be(GameSessionStatus.InProgress);
     }
 
     [Test]
