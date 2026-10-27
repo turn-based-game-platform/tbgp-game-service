@@ -23,6 +23,10 @@ try
     builder.Services.AddEndpointsApiExplorer();
     builder.Services.AddPlatformOpenApi();
 
+    // The one platform JSON policy for every channel here — HTTP, the bus, the Redis cache and the game
+    // processors (which require it). A central override, if ever needed, goes here and nowhere else.
+    builder.Services.AddPlatformJson();
+
     builder.Services.AddGameInfrastructure(builder.Configuration);
     builder.Services.AddGameMessaging(builder.Configuration);
 

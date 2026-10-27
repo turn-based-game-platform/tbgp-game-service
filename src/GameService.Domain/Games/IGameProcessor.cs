@@ -1,3 +1,4 @@
+using System.Text.Json;
 using TurnBasedGame.GameService.Domain.Entities;
 
 namespace TurnBasedGame.GameService.Domain.Games;
@@ -8,7 +9,10 @@ namespace TurnBasedGame.GameService.Domain.Games;
 /// setup-phase mechanism. Processors are stateless and pure — they receive a <see cref="GameState"/>
 /// snapshot (opaque board + config) and return a result. ALL game-specific logic — config meaning,
 /// setup/placement and its validation, move legality, win/draw/score, hidden-info filtering — lives
-/// here, never in the orchestrator.
+/// here, never in the orchestrator. Everything crossing this boundary is structured JSON
+/// (<see cref="JsonElement"/>) in the game's own contracts, in and out; a processor (de)serializes them
+/// with the injected platform JSON policy (<see cref="JsonSerializerOptions"/> from <c>AddPlatformJson</c>),
+/// never with ad-hoc options of its own.
 /// </summary>
 public interface IGameProcessor
 {
@@ -22,12 +26,20 @@ public interface IGameProcessor
     bool RequiresSetup { get; }
 
     /// <summary>
+    /// Builds the session's creation config from the initiator's proposal (the game's own options, e.g.
+    /// board size; missing options take the game's defaults) and the seated participants in turn order
+    /// (e.g. who plays X). Throws <see cref="Platform.Shared.Kernel.Primitives.DomainException"/> when the
+    /// game cannot be played with that many participants.
+    /// </summary>
+    JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds);
+
+    /// <summary>
     /// Validates and applies one player's setup submission (only meaningful when <see cref="RequiresSetup"/>).
     /// Throws <see cref="Platform.Shared.Kernel.Primitives.DomainException"/> on an invalid setup.
     /// Returns the updated opaque state and whether ALL players now have a valid setup (so the
     /// orchestrator may start the game).
     /// </summary>
-    SetupResult ApplySetup(GameState state, string setupJson, Guid playerId);
+    SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId);
 
     /// <summary>
     /// Applies a turn action for the given player and returns the resulting state transition (and, when
@@ -37,9 +49,10 @@ public interface IGameProcessor
     TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId);
 
     /// <summary>
-    /// Server-side per-player projection: returns the board state as the target player is allowed to
-    /// see it, with hidden information stripped. For games with no hidden information this is the full
-    /// board. This is the anti-cheat boundary — the client only ever receives this, never the raw state.
+    /// Server-side per-player projection: returns the state as the target player is allowed to see it,
+    /// with hidden information stripped, in the game's own view contract. For games with no hidden
+    /// information this is the full board. This is the anti-cheat boundary — the client only ever
+    /// receives this, never the raw state.
     /// </summary>
-    string GetPlayerView(GameState state, Guid targetPlayerId);
+    JsonElement GetPlayerView(GameState state, Guid targetPlayerId);
 }

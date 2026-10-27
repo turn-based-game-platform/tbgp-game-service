@@ -12,6 +12,21 @@ public sealed class GameSessionRepository(GameDbContext context) : IGameSessionR
             .Include(s => s.Participants)
             .FirstOrDefaultAsync(s => s.Id == id, ct);
 
+    public async Task<GameSession?> GetByIdWithJournalAsync(Guid id, CancellationToken ct = default)
+    {
+        var session = await GetByIdAsync(id, ct);
+        if (session is null)
+        {
+            return null;
+        }
+
+        // Tracked on purpose: a rollback marks entries superseded, and those updates must be saved.
+        var turns = await context.TurnHistory.Where(t => t.GameSessionId == id).ToListAsync(ct);
+        var states = await context.SessionStateHistory.Where(s => s.GameSessionId == id).ToListAsync(ct);
+        session.LoadJournal(turns, states);
+        return session;
+    }
+
     public async Task<List<GameSession>> GetByParticipantIdAsync(Guid playerId, CancellationToken ct = default)
         => await context.GameSessions
             .AsNoTracking()

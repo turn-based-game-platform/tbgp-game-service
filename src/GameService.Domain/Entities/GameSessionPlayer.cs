@@ -43,4 +43,12 @@ public sealed class GameSessionPlayer : Entity<Guid>
         Rank = rank;
         Score = score;
     }
+
+    /// <summary>Clears this player's result when a rollback re-opens a finished game. Called only by the aggregate root.</summary>
+    internal void ClearResult()
+    {
+        Standing = ParticipantStanding.Undecided;
+        Rank = null;
+        Score = null;
+    }
 }

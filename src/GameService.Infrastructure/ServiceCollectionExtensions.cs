@@ -27,7 +27,9 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IGameSessionRepository, GameSessionRepository>();
         services.AddScoped<ITurnHistoryRepository, TurnHistoryRepository>();
 
-        // Game processors (plugins). Add new game types here.
+        // Game processors (plugins). Add new game types here. They (de)serialize with the platform JSON
+        // policy — the JsonSerializerOptions registered by AddPlatformJson; deliberately no fallback here,
+        // so a composition root that forgot AddPlatformJson fails fast instead of drifting.
         services.AddSingleton<IGameProcessor, StubGameProcessor>();
         services.AddSingleton<IGameProcessor, TicTacToeProcessor>();
         services.AddSingleton<IGameProcessor, BattleshipProcessor>();

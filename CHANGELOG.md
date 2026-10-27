@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-10-27
+
+### Added
+
+- **Realtime per-player push.** Every change a player can see raises an event carrying each participant's own view (the processor's `GetPlayerView`, hidden info stripped on the server): the **start** (`GameSessionStarted` + `GameType`/`Views`), every **turn** (`GameTurnMade` + `GameType`/`Views`) and an admin **rollback** (new `GameSessionRolledBack` with `StepNumber`, `CurrentTurnParticipantId`, `Views`). Notification routes each view to its `user:{playerId}`. The server never waits for clients (no ack barrier); consistency stays on the transaction + `xmin`.
+- **Enriched `GameSessionFinished`** — the full outcome: `Reason` + per-player `Results` (`Standing`/`Rank`/`Score`) alongside `FinalStatus`/`ParticipantIds`.
+- **`IGameProcessor.CreateConfig(proposal, participantIds)`** — the processor builds the creation config from the initiator's proposal and the seats (Tic-Tac-Toe: inviter = X), replacing the game-specific config building that lived in the invite consumer. `GameSession.CreateFromInvite(processor, …)` now takes the game type and the setup flag from the processor, so they cannot disagree with it.
+- **Mapper unit tests** (`GameService.Infrastructure.Tests`, now in the solution): every game domain event maps to the correct integration shape.
+
+### Changed
+
+- **Structured JSON across the processor boundary, in and out.** Config, setup, move payload, board and per-player view are `JsonElement` end to end — domain, processors, commands, HTTP and the bus; no JSON-encoded strings. HTTP: `POST /sessions/{id}/turns` takes `payload` and `POST /sessions/{id}/setup` takes `setup` as **JSON objects**; `boardState`/`configJson` (and the history's `actionPayload`) are returned as JSON objects. Text exists only at the storage edge (an EF value converter onto the `jsonb` columns).
+- **One JSON policy.** The service registers `AddPlatformJson()`; the processors take the policy's `JsonSerializerOptions` by injection (the private `GameJson` options are gone) and fail fast if it is missing.
+- The session cache key is versioned (`game:session:v2:{id}`), so an entry in the old shape is never read.
+
+### Fixed
+
+- **Admin rollback did not work in a real request.** The aggregate's turn journal is mapped apart from it and was never loaded, so a rollback in a fresh request found nothing to restore and superseded nothing (tests passed only because they reused one DbContext). The repository now loads the journal for a rollback (`GetByIdWithJournalAsync`), and a rollback without it refuses instead of corrupting the game.
+- **Rollback restored neither the board nor the right player.** Each turn now journals the board it produced and the next mover, and the session keeps the board play began from (`StartBoardState`); a rollback restores both — previously the board kept the later moves and the turn went to the player who had just moved (who then moved twice).
+- **A rolled-back finished game kept its outcome.** Re-opening now clears `EndKind`/`EndReason` and every participant's `Standing`/`Rank`/`Score`.
+- **`GET /sessions/mine` leaked the raw board** (e.g. the opponent's whole Battleship fleet). Every player-facing read now goes through one per-player projection; admin reads stay raw by design.
+- **A Tic-Tac-Toe move outside the board crashed with a 500** (`IndexOutOfRangeException`); it is now a typed `TicTacToe.OutOfBounds` (422).
+
+### Removed
+
+- The unused `GameConfig` record and the private `GameJson` options.
+
+### Migration
+
+- `InitialCreate` regenerated (pre-release policy): new `jsonb` columns `game_sessions.StartBoardState`, `turn_history.BoardStateAfter` and `turn_history.NextTurnParticipantId`; the `BoardState`/`ConfigJson` column defaults are dropped (the aggregate always sets them). Recreate local dev databases.
+
+### Dependencies
+
+- Bumped `TurnBasedGame.Contracts` to **1.1.0** (per-player `Views` on the started / turn-made events, the new rolled-back event, `Reason`/`Results` on the finished event).
+- Bumped `Platform.Shared.*` to **1.9.0** (unified platform JSON policy: the message bus and the Redis cache now serialize with the platform defaults — camelCase, enums as strings, nulls omitted; readers still accept the previous form).
+
 ## [0.2.0] - 2026-10-27
 
 ### Added

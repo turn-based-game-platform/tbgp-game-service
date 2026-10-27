@@ -12,7 +12,7 @@ namespace TurnBasedGame.GameService.Domain.Games;
 /// un-hit ships (see <see cref="GetPlayerView"/>) — that is the anti-cheat boundary. Wire contract:
 /// <c>BattleshipContracts.cs</c>.
 /// </summary>
-public sealed class BattleshipProcessor : IGameProcessor
+public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGameProcessor
 {
     public const string GameTypeKey = "battleship";
 
@@ -23,26 +23,35 @@ public sealed class BattleshipProcessor : IGameProcessor
 
     public bool RequiresSetup => true;
 
-    public SetupResult ApplySetup(GameState state, string setupJson, Guid playerId)
+    // Seats carry no game meaning here (both place a fleet), so the config is just the board size.
+    public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds)
     {
-        var board = BsBoard.Load(state);
-        var ships = ParseShips(setupJson);
+        GameProposal.RequirePlayers(participantIds, 2, "Battleship");
+        var proposal = GameProposal.Read<BattleshipConfig>(proposedConfig, jsonOptions);
+        var size = proposal is { BoardSize: > 0 } ? proposal.BoardSize : MinSize;
+        return JsonSerializer.SerializeToElement(new BattleshipConfig(size), jsonOptions);
+    }
+
+    public SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId)
+    {
+        var board = BsBoard.Load(state, jsonOptions);
+        var ships = ParseShips(setup);
         ValidateFleet(ships, board.Size);
 
         board.Players[playerId.ToString()] = new BsPlayer { Ships = ships };
 
         var allReady = state.ParticipantIds.All(p => board.Players.ContainsKey(p.ToString()));
-        return new SetupResult(board.ToJson(), allReady);
+        return new SetupResult(board.ToState(jsonOptions), allReady);
     }
 
     public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId)
     {
-        var board = BsBoard.Load(state);
+        var board = BsBoard.Load(state, jsonOptions);
 
         if (action.Type == TurnAction.Finish.Type)
         {
             // Ending early with no result = abandon.
-            return new TurnResult(playerId, IsFinished: true, board.ToJson(),
+            return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions),
                 Outcome: GameOutcome.Aborted(state.ParticipantIds, "Finished"));
         }
 
@@ -69,18 +78,18 @@ public sealed class BattleshipProcessor : IGameProcessor
         var hit = opponent.ShipCells().Contains(shot);
         if (hit && opponent.AllSunk())
         {
-            return new TurnResult(playerId, IsFinished: true, board.ToJson(),
+            return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions),
                 Outcome: GameOutcome.SingleWinner(playerId, state.ParticipantIds.Where(p => p != playerId), "AllShipsSunk"));
         }
 
         // A hit keeps the turn with the shooter; a miss passes it to the opponent.
         var next = hit ? playerId : opponentId;
-        return new TurnResult(next, IsFinished: false, board.ToJson());
+        return new TurnResult(next, IsFinished: false, board.ToState(jsonOptions));
     }
 
-    public string GetPlayerView(GameState state, Guid targetPlayerId)
+    public JsonElement GetPlayerView(GameState state, Guid targetPlayerId)
     {
-        var board = BsBoard.Load(state);
+        var board = BsBoard.Load(state, jsonOptions);
         board.Players.TryGetValue(targetPlayerId.ToString(), out var me);
 
         var opponentId = state.ParticipantIds.FirstOrDefault(p => p != targetPlayerId);
@@ -99,7 +108,7 @@ public sealed class BattleshipProcessor : IGameProcessor
                         .Select(s => new BattleshipShotResult(s.Row, s.Col, opponent.ShipCells().Contains(s)))
                         .ToList()));
 
-        return JsonSerializer.Serialize(view, GameJson.Options);
+        return JsonSerializer.SerializeToElement(view, jsonOptions);
     }
 
     /// <summary>
@@ -113,26 +122,26 @@ public sealed class BattleshipProcessor : IGameProcessor
         return new Dictionary<int, int> { [4] = 1 * m, [3] = 2 * m, [2] = 3 * m, [1] = 4 * m };
     }
 
-    private static List<List<CellCoord>> ParseShips(string setupJson)
+    private List<List<CellCoord>> ParseShips(JsonElement setup)
     {
-        if (string.IsNullOrWhiteSpace(setupJson))
+        if (setup.ValueKind != JsonValueKind.Object)
         {
-            throw new DomainException("Battleship.InvalidSetup", "Setup payload is required.");
+            throw new DomainException("Battleship.InvalidSetup", "Setup must be a JSON object with a 'ships' array.");
         }
 
         try
         {
-            var setup = JsonSerializer.Deserialize<BattleshipSetup>(setupJson, GameJson.Options);
-            if (setup?.Ships is null)
+            var parsed = setup.Deserialize<BattleshipSetup>(jsonOptions);
+            if (parsed?.Ships is null)
             {
                 throw new DomainException("Battleship.InvalidSetup", "Setup must contain a 'ships' array.");
             }
 
-            return setup.Ships.Select(s => s.ToList()).ToList();
+            return parsed.Ships.Select(s => s.ToList()).ToList();
         }
         catch (JsonException)
         {
-            throw new DomainException("Battleship.InvalidSetup", "Setup must be JSON with a 'ships' array of ships, each an array of {row,col} cells.");
+            throw new DomainException("Battleship.InvalidSetup", "Setup must be a JSON object with a 'ships' array of ships, each an array of {row,col} cells.");
         }
     }
 
@@ -249,26 +258,26 @@ public sealed class BattleshipProcessor : IGameProcessor
         return true;
     }
 
-    private static CellCoord ParseShot(string? payload, int size)
+    private CellCoord ParseShot(JsonElement? payload, int size)
     {
-        if (string.IsNullOrWhiteSpace(payload))
+        if (payload is not { ValueKind: JsonValueKind.Object } json)
         {
-            throw new DomainException("Battleship.InvalidMove", "Shot payload is required.");
+            throw new DomainException("Battleship.InvalidMove", "Shot payload must be a JSON object with 'row' and 'col'.");
         }
 
         BattleshipShot? shot;
         try
         {
-            shot = JsonSerializer.Deserialize<BattleshipShot>(payload, GameJson.Options);
+            shot = json.Deserialize<BattleshipShot>(jsonOptions);
         }
         catch (JsonException)
         {
-            throw new DomainException("Battleship.InvalidMove", "Shot payload must be JSON with 'row' and 'col'.");
+            throw new DomainException("Battleship.InvalidMove", "Shot payload must be a JSON object with 'row' and 'col'.");
         }
 
         if (shot is null)
         {
-            throw new DomainException("Battleship.InvalidMove", "Shot payload must be JSON with 'row' and 'col'.");
+            throw new DomainException("Battleship.InvalidMove", "Shot payload must be a JSON object with 'row' and 'col'.");
         }
 
         if (shot.Row < 0 || shot.Row >= size || shot.Col < 0 || shot.Col >= size)
@@ -287,28 +296,29 @@ public sealed class BattleshipProcessor : IGameProcessor
         public int Size { get; set; }
         public Dictionary<string, BsPlayer> Players { get; set; } = [];
 
-        public static BsBoard Load(GameState state)
+        public static BsBoard Load(GameState state, JsonSerializerOptions jsonOptions)
         {
-            if (!string.IsNullOrWhiteSpace(state.BoardState) && state.BoardState != "{}")
+            if (!state.BoardState.IsEmptyJson())
             {
-                return JsonSerializer.Deserialize<BsBoard>(state.BoardState, GameJson.Options) ?? Fresh(state);
+                return state.BoardState.Deserialize<BsBoard>(jsonOptions) ?? Fresh(state, jsonOptions);
             }
 
-            return Fresh(state);
+            return Fresh(state, jsonOptions);
         }
 
-        private static BsBoard Fresh(GameState state) => new() { Size = ReadSize(state.ConfigJson) };
+        private static BsBoard Fresh(GameState state, JsonSerializerOptions jsonOptions) =>
+            new() { Size = ReadSize(state.ConfigJson, jsonOptions) };
 
-        public string ToJson() => JsonSerializer.Serialize(this, GameJson.Options);
+        public JsonElement ToState(JsonSerializerOptions jsonOptions) => JsonSerializer.SerializeToElement(this, jsonOptions);
 
-        private static int ReadSize(string configJson)
+        private static int ReadSize(JsonElement config, JsonSerializerOptions jsonOptions)
         {
             var size = MinSize;
-            if (!string.IsNullOrWhiteSpace(configJson) && configJson != "{}")
+            if (!config.IsEmptyJson())
             {
                 try
                 {
-                    var cfg = JsonSerializer.Deserialize<BattleshipConfig>(configJson, GameJson.Options);
+                    var cfg = config.Deserialize<BattleshipConfig>(jsonOptions);
                     if (cfg is not null && cfg.BoardSize > 0)
                     {
                         size = cfg.BoardSize;

@@ -1,7 +1,14 @@
+using System.Text.Json;
 using TurnBasedGame.GameService.Domain.Entities;
 
 namespace TurnBasedGame.GameService.Application.Dto;
 
+/// <summary>
+/// A game session on the wire. <see cref="BoardState"/> and <see cref="ConfigJson"/> are structured JSON
+/// (nested objects in the game's own contracts, never JSON-encoded strings). As built from the entity the
+/// board is the RAW server state (admin view, cache); player-facing reads replace it with that player's
+/// own view via <see cref="PlayerViewProjection.ForPlayer"/>.
+/// </summary>
 public sealed record GameSessionDto
 {
     public Guid Id { get; init; }
@@ -11,8 +18,8 @@ public sealed record GameSessionDto
     public string Status { get; init; } = null!;
     public Guid? CurrentTurnParticipantId { get; init; }
     public int CurrentStepNumber { get; init; }
-    public string BoardState { get; init; } = null!;
-    public string ConfigJson { get; init; } = null!;
+    public JsonElement BoardState { get; init; }
+    public JsonElement ConfigJson { get; init; }
     public string? EndKind { get; init; }
     public string? EndReason { get; init; }
     public DateTime CreatedAtUtc { get; init; }
@@ -64,7 +71,14 @@ public sealed record TurnHistoryDto
     public int StepNumber { get; init; }
     public Guid ActedByParticipantId { get; init; }
     public string ActionType { get; init; } = null!;
-    public string? ActionPayload { get; init; }
+    /// <summary>The move payload as structured JSON (the game's move contract); null for EndTurn / Finish.</summary>
+    public JsonElement? ActionPayload { get; init; }
+
+    /// <summary>The raw board right after this turn (admin view — what a rollback to this step restores).</summary>
+    public JsonElement BoardStateAfter { get; init; }
+
+    /// <summary>Whose turn came next; null when this turn finished the game.</summary>
+    public Guid? NextTurnParticipantId { get; init; }
     public bool IsSuperseded { get; init; }
     public DateTime OccurredAtUtc { get; init; }
 
@@ -75,6 +89,8 @@ public sealed record TurnHistoryDto
         ActedByParticipantId = entity.ActedByParticipantId,
         ActionType = entity.ActionType,
         ActionPayload = entity.ActionPayload,
+        BoardStateAfter = entity.BoardStateAfter,
+        NextTurnParticipantId = entity.NextTurnParticipantId,
         IsSuperseded = entity.IsSuperseded,
         OccurredAtUtc = entity.OccurredAtUtc
     };

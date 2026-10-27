@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using NUnit.Framework;
 using Platform.Shared.Kernel.Primitives;
+using Platform.Shared.Kernel.Serialization;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Games;
 
@@ -12,19 +13,20 @@ public sealed class BattleshipProcessorTests
 {
     private static readonly Guid A = Guid.CreateVersion7();
     private static readonly Guid B = Guid.CreateVersion7();
-    private readonly BattleshipProcessor _p = new();
+    private static readonly JsonSerializerOptions Json = PlatformJson.CreateDefault();
+    private readonly BattleshipProcessor _p = new(Json);
 
     // Inputs are built from the typed wire contracts, never hand-written JSON.
-    private static string J<T>(T value) => JsonSerializer.Serialize(value);
+    private static JsonElement J<T>(T value) => JsonSerializer.SerializeToElement(value, Json);
 
-    private static GameState State(string boardState) =>
+    private static GameState State(JsonElement boardState) =>
         new(Guid.CreateVersion7(), BattleshipProcessor.GameTypeKey, [A, B], A, 0, boardState, J(new BattleshipConfig(10)));
 
-    private static string Shot(int row, int col) => J(new BattleshipShot(row, col));
+    private static JsonElement Shot(int row, int col) => J(new BattleshipShot(row, col));
 
     // A valid, non-touching 10-ship fleet (1x4, 2x3, 3x2, 4x1) laid out on even rows, shifted down by
     // `rowOffset` so two players can hold distinct, non-overlapping layouts for the hidden-info test.
-    private static string FleetOn(int rowOffset) => J(new BattleshipSetup(new List<IReadOnlyList<CellCoord>>
+    private static JsonElement FleetOn(int rowOffset) => J(new BattleshipSetup(new List<IReadOnlyList<CellCoord>>
     {
         new[] { new CellCoord(rowOffset + 0, 0), new CellCoord(rowOffset + 0, 1), new CellCoord(rowOffset + 0, 2), new CellCoord(rowOffset + 0, 3) },
         new[] { new CellCoord(rowOffset + 0, 5), new CellCoord(rowOffset + 0, 6), new CellCoord(rowOffset + 0, 7) },
@@ -38,12 +40,12 @@ public sealed class BattleshipProcessorTests
         new[] { new CellCoord(rowOffset + 4, 6) }
     }));
 
-    private static string Fleet(params CellCoord[][] ships) =>
+    private static JsonElement Fleet(params CellCoord[][] ships) =>
         J(new BattleshipSetup(ships.Select(s => (IReadOnlyList<CellCoord>)s).ToList()));
 
-    private GameState SetupBoth(string fleetA, string fleetB)
+    private GameState SetupBoth(JsonElement fleetA, JsonElement fleetB)
     {
-        var afterA = _p.ApplySetup(State("{}"), fleetA, A);
+        var afterA = _p.ApplySetup(State(EmptyJson.Object), fleetA, A);
         afterA.AllReady.Should().BeFalse("only one player has placed a fleet");
 
         var afterB = _p.ApplySetup(State(afterA.NewBoardState), fleetB, B);
@@ -92,6 +94,22 @@ public sealed class BattleshipProcessorTests
         }
 
         throw new InvalidOperationException("the battleship game did not terminate");
+    }
+
+    [Test]
+    public void CreateConfig_keepsTheProposedSize_orTakesTheMinimum()
+    {
+        _p.CreateConfig(J(new BattleshipConfig(14)), [A, B]).Deserialize<BattleshipConfig>(Json)
+            .Should().Be(new BattleshipConfig(14));
+        _p.CreateConfig(EmptyJson.Object, [A, B]).Deserialize<BattleshipConfig>(Json)
+            .Should().Be(new BattleshipConfig(BattleshipProcessor.MinSize));
+    }
+
+    [Test]
+    public void ApplySetup_withoutAnObjectPayload_throws()
+    {
+        var act = () => _p.ApplySetup(State(EmptyJson.Object), default, A);
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidSetup");
     }
 
     [Test]
@@ -155,24 +173,54 @@ public sealed class BattleshipProcessorTests
         // A's fleet is on rows 0,2,4; B's on rows 5,7,9. A's view must show its own rows, never B's.
         var state = SetupBoth(FleetOn(0), FleetOn(5));
 
-        var view = _p.GetPlayerView(state, A);
+        var raw = _p.GetPlayerView(state, A);
+        var view = raw.Deserialize<BattleshipView>(Json)!;
 
-        view.Should().Contain("\"row\":0", "A sees its own ships");
-        view.Should().NotContain("\"row\":5", "B's un-hit ships must never be sent");
-        view.Should().NotContain("\"row\":7");
+        view.SetupComplete.Should().BeTrue();
+        view.You!.Ships.Should().HaveCount(10, "A sees its whole own fleet");
+        view.You.Ships.SelectMany(s => s).Should().OnlyContain(c => c.Row == 0 || c.Row == 2 || c.Row == 4);
+        view.Opponent!.Shots.Should().BeEmpty("A has fired nothing, so nothing of B's board is known");
+
+        // The typed read ignores unknown fields, so also guard the raw JSON: B's rows never leave the server.
+        raw.GetRawText().Should().NotContain("\"row\":5", "B's un-hit ships must never be sent");
+        raw.GetRawText().Should().NotContain("\"row\":7");
+    }
+
+    [Test]
+    public void GetPlayerView_opponentBoard_showsOnlyMyShots_withTheirResult()
+    {
+        var state = SetupBoth(FleetOn(0), FleetOn(5));
+
+        // A hits B at (5,0) (keeps the turn), then misses at (1,1).
+        var hit = _p.ApplyTurn(state, TurnAction.Move(Shot(5, 0)), A);
+        state = state with { BoardState = hit.NewBoardState, CurrentTurnParticipantId = hit.NextTurnParticipantId };
+        var miss = _p.ApplyTurn(state, TurnAction.Move(Shot(1, 1)), A);
+        state = state with { BoardState = miss.NewBoardState, CurrentTurnParticipantId = miss.NextTurnParticipantId };
+
+        var forA = _p.GetPlayerView(state, A).Deserialize<BattleshipView>(Json)!;
+        var forB = _p.GetPlayerView(state, B).Deserialize<BattleshipView>(Json)!;
+
+        forA.Opponent!.Shots.Should().BeEquivalentTo(new[]
+        {
+            new BattleshipShotResult(5, 0, Hit: true),
+            new BattleshipShotResult(1, 1, Hit: false)
+        });
+        forB.You!.ShotsReceived.Should().BeEquivalentTo(new[] { new CellCoord(5, 0), new CellCoord(1, 1) },
+            "B sees every shot fired at its own board");
+        forB.Opponent!.Shots.Should().BeEmpty("B has not fired yet");
     }
 
     [Test]
     public void ApplySetup_wrongCounts_throws()
     {
-        var act = () => _p.ApplySetup(State("{}"), Fleet([new CellCoord(0, 0)]), A);
+        var act = () => _p.ApplySetup(State(EmptyJson.Object), Fleet([new CellCoord(0, 0)]), A);
         act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.WrongFleet");
     }
 
     [Test]
     public void ApplySetup_overlappingShips_throws()
     {
-        var act = () => _p.ApplySetup(State("{}"), Fleet([new CellCoord(0, 0)], [new CellCoord(0, 0)]), A);
+        var act = () => _p.ApplySetup(State(EmptyJson.Object), Fleet([new CellCoord(0, 0)], [new CellCoord(0, 0)]), A);
         act.Should().Throw<DomainException>().Which.ErrorCode.Should().BeOneOf("Battleship.Overlap", "Battleship.Touching", "Battleship.WrongFleet");
     }
 
@@ -180,14 +228,14 @@ public sealed class BattleshipProcessorTests
     public void ApplySetup_touchingShips_throws()
     {
         // Two single-cell ships diagonally adjacent → touching.
-        var act = () => _p.ApplySetup(State("{}"), Fleet([new CellCoord(0, 0)], [new CellCoord(1, 1)]), A);
+        var act = () => _p.ApplySetup(State(EmptyJson.Object), Fleet([new CellCoord(0, 0)], [new CellCoord(1, 1)]), A);
         act.Should().Throw<DomainException>().Which.ErrorCode.Should().BeOneOf("Battleship.Touching", "Battleship.WrongFleet");
     }
 
     [Test]
     public void ApplySetup_outOfBounds_throws()
     {
-        var act = () => _p.ApplySetup(State("{}"), Fleet([new CellCoord(99, 99)]), A);
+        var act = () => _p.ApplySetup(State(EmptyJson.Object), Fleet([new CellCoord(99, 99)]), A);
         act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.OutOfBounds");
     }
 }

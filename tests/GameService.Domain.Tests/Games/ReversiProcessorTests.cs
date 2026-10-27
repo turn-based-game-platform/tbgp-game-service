@@ -2,6 +2,7 @@ using System.Text.Json;
 using FluentAssertions;
 using NUnit.Framework;
 using Platform.Shared.Kernel.Primitives;
+using Platform.Shared.Kernel.Serialization;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Games;
 
@@ -12,15 +13,19 @@ public sealed class ReversiProcessorTests
 {
     private static readonly Guid Black = Guid.CreateVersion7(); // participant[0] — moves first
     private static readonly Guid White = Guid.CreateVersion7();
-    private readonly ReversiProcessor _p = new();
+    private static readonly JsonSerializerOptions Json = PlatformJson.CreateDefault();
+    private readonly ReversiProcessor _p = new(Json);
 
     // Inputs are built from the typed wire contracts, never hand-written JSON.
-    private static string J<T>(T value) => JsonSerializer.Serialize(value);
+    private static JsonElement J<T>(T value) => JsonSerializer.SerializeToElement(value, Json);
 
     private static GameState Fresh(int size) =>
-        new(Guid.CreateVersion7(), ReversiProcessor.GameTypeKey, [Black, White], Black, 0, "{}", J(new ReversiConfig(size)));
+        new(Guid.CreateVersion7(), ReversiProcessor.GameTypeKey, [Black, White], Black, 0, EmptyJson.Object, J(new ReversiConfig(size)));
 
-    private static int DiscCount(string boardJson, string disc) => boardJson.Split($"\"{disc}\"").Length - 1;
+    private static TurnAction Move(int row, int col) => TurnAction.Move(J(new ReversiMove(row, col)));
+
+    /// <summary>The board as a player sees it, read through the typed view contract.</summary>
+    private ReversiView ViewOf(GameState state) => _p.GetPlayerView(state, Black).Deserialize<ReversiView>(Json)!;
 
     /// <summary>Plays a real game to the end: the current mover takes the first legal cell it finds.</summary>
     private TurnResult PlayToEnd(GameState start, int size)
@@ -37,7 +42,7 @@ public sealed class ReversiProcessorTests
                     TurnResult result;
                     try
                     {
-                        result = _p.ApplyTurn(state, TurnAction.Move(J(new ReversiMove(r, c))), mover);
+                        result = _p.ApplyTurn(state, Move(r, c), mover);
                     }
                     catch (DomainException)
                     {
@@ -65,30 +70,53 @@ public sealed class ReversiProcessorTests
     }
 
     [Test]
+    public void CreateConfig_keepsTheProposedSize_orTakesTheDefault()
+    {
+        _p.CreateConfig(J(new ReversiConfig(6)), [Black, White]).Deserialize<ReversiConfig>(Json)
+            .Should().Be(new ReversiConfig(6));
+        _p.CreateConfig(EmptyJson.Object, [Black, White]).Deserialize<ReversiConfig>(Json)
+            .Should().Be(new ReversiConfig(ReversiProcessor.DefaultSize));
+    }
+
+    [Test]
     public void FreshBoard_hasFourCentreDiscs_twoEach()
     {
-        var view = _p.GetPlayerView(Fresh(8), Black);
+        var view = ViewOf(Fresh(8));
 
-        DiscCount(view, "B").Should().Be(2, "two black starting discs");
-        DiscCount(view, "W").Should().Be(2, "two white starting discs");
+        view.Size.Should().Be(8);
+        view.Cells.Count(c => c == "B").Should().Be(2, "two black starting discs");
+        view.Cells.Count(c => c == "W").Should().Be(2, "two white starting discs");
+        // Standard start: (3,3)=W (3,4)=B (4,3)=B (4,4)=W, row-major on an 8-wide board.
+        view.Cells[3 * 8 + 3].Should().Be("W");
+        view.Cells[3 * 8 + 4].Should().Be("B");
     }
 
     [Test]
     public void LegalOpeningMove_flipsBracketedDisc_andPassesToWhite()
     {
         // Standard 8x8 start: (3,3)=W (4,4)=W (3,4)=B (4,3)=B. Black at (2,3) brackets (3,3) with (4,3).
-        var result = _p.ApplyTurn(Fresh(8), TurnAction.Move(J(new ReversiMove(2, 3))), Black);
+        var start = Fresh(8);
+        var result = _p.ApplyTurn(start, Move(2, 3), Black);
 
         result.IsFinished.Should().BeFalse();
         result.NextTurnParticipantId.Should().Be(White, "White has legal replies");
-        DiscCount(result.NewBoardState, "B").Should().Be(4, "placed one black disc and flipped one white");
+        var view = ViewOf(start with { BoardState = result.NewBoardState });
+        view.Cells.Count(c => c == "B").Should().Be(4, "placed one black disc and flipped one white");
+        view.Cells[3 * 8 + 3].Should().Be("B", "the bracketed white disc at (3,3) flipped");
     }
 
     [Test]
     public void IllegalMove_thatFlipsNothing_throws()
     {
-        var act = () => _p.ApplyTurn(Fresh(8), TurnAction.Move(J(new ReversiMove(0, 0))), Black);
+        var act = () => _p.ApplyTurn(Fresh(8), Move(0, 0), Black);
         act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Reversi.IllegalMove");
+    }
+
+    [Test]
+    public void Move_withoutAnObjectPayload_throws()
+    {
+        var act = () => _p.ApplyTurn(Fresh(8), TurnAction.Move(null), Black);
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Reversi.InvalidMove");
     }
 
     [Test]

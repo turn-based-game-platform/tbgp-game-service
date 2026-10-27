@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Platform.Shared.Kernel.Abstractions;
+using Platform.Shared.Web;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Games;
 using TurnBasedGame.GameService.Domain.Repositories;
@@ -34,6 +35,7 @@ public sealed class ConcurrencyTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
+        services.AddPlatformJson();
         services.AddGameInfrastructure(configuration);
         services.AddScoped<ICurrentUserProvider, TestCurrentUserProvider>();
 
@@ -65,7 +67,7 @@ public sealed class ConcurrencyTests
             var repo = seedScope.ServiceProvider.GetRequiredService<IGameSessionRepository>();
             var db = seedScope.ServiceProvider.GetRequiredService<GameDbContext>();
             var session = GameSession.CreateFromInvite(
-                Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", inviter, invitee);
+                new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviter, invitee);
             await repo.AddAsync(session, CancellationToken.None);
             await db.SaveChangesAsync();
             sessionId = session.Id;

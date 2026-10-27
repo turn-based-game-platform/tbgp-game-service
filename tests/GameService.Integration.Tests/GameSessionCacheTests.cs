@@ -19,7 +19,7 @@ namespace TurnBasedGame.GameService.Integration.Tests;
 public sealed class GameSessionCacheTests
 {
     private static GameSession NewSession(Guid inviter, Guid invitee) =>
-        GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", inviter, invitee);
+        GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviter, invitee);
 
     [Test]
     public async Task GetSession_second_read_is_served_from_cache()
@@ -80,6 +80,8 @@ public sealed class GameSessionCacheTests
             GetByIdCalls++;
             return Task.FromResult(session.Id == id ? session : null);
         }
+
+        public Task<GameSession?> GetByIdWithJournalAsync(Guid id, CancellationToken ct = default) => GetByIdAsync(id, ct);
 
         public Task<List<GameSession>> GetByParticipantIdAsync(Guid playerId, CancellationToken ct = default)
             => Task.FromResult(new List<GameSession> { session });

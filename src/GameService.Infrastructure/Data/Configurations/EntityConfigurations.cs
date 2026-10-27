@@ -17,8 +17,12 @@ public sealed class GameSessionConfiguration : IEntityTypeConfiguration<GameSess
         builder.Property(x => x.Status).IsRequired().HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.CurrentTurnParticipantId);
         builder.Property(x => x.CurrentStepNumber).IsRequired();
-        builder.Property(x => x.BoardState).IsRequired().HasColumnType("jsonb").HasDefaultValue("{}");
-        builder.Property(x => x.ConfigJson).IsRequired().HasColumnType("jsonb").HasDefaultValue("{}");
+        builder.Property(x => x.BoardState).IsRequired().HasColumnType("jsonb")
+            .HasConversion(JsonElementConversion.Converter, JsonElementConversion.Comparer);
+        builder.Property(x => x.ConfigJson).IsRequired().HasColumnType("jsonb")
+            .HasConversion(JsonElementConversion.Converter, JsonElementConversion.Comparer);
+        builder.Property(x => x.StartBoardState).IsRequired().HasColumnType("jsonb")
+            .HasConversion(JsonElementConversion.Converter, JsonElementConversion.Comparer);
         builder.Property(x => x.CreatedAtUtc).IsRequired();
         builder.Property(x => x.FinishedAtUtc);
         builder.Property(x => x.EndKind).HasConversion<string>().HasMaxLength(20);
@@ -63,7 +67,11 @@ public sealed class TurnHistoryConfiguration : IEntityTypeConfiguration<TurnHist
         builder.Property(x => x.StepNumber).IsRequired();
         builder.Property(x => x.ActedByParticipantId).IsRequired();
         builder.Property(x => x.ActionType).IsRequired().HasMaxLength(20);
-        builder.Property(x => x.ActionPayload).HasColumnType("jsonb");
+        builder.Property(x => x.ActionPayload).HasColumnType("jsonb")
+            .HasConversion(JsonElementConversion.NullableConverter, JsonElementConversion.NullableComparer);
+        builder.Property(x => x.BoardStateAfter).IsRequired().HasColumnType("jsonb")
+            .HasConversion(JsonElementConversion.Converter, JsonElementConversion.Comparer);
+        builder.Property(x => x.NextTurnParticipantId);
         builder.Property(x => x.IsSuperseded).IsRequired();
         builder.Property(x => x.OccurredAtUtc).IsRequired();
         builder.HasIndex(x => x.GameSessionId);

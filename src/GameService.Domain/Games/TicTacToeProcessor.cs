@@ -6,26 +6,36 @@ namespace TurnBasedGame.GameService.Domain.Games;
 
 /// <summary>
 /// Tic-Tac-Toe processor. Board size is chosen at session start (config). The first
-/// participant (X) moves first; the second (O) follows. Board state is a JSON blob
-/// holding the grid and whose turn it is. Its wire contract lives in <c>TicTacToeContracts.cs</c>.
+/// participant (X) moves first; the second (O) follows. Board state is a JSON object
+/// holding the grid. Its wire contract lives in <c>TicTacToeContracts.cs</c>.
 /// </summary>
-public sealed class TicTacToeProcessor : IGameProcessor
+public sealed class TicTacToeProcessor(JsonSerializerOptions jsonOptions) : IGameProcessor
 {
     public const string GameTypeKey = "tictactoe";
+    public const int DefaultBoardSize = 3;
 
     public string GameType => GameTypeKey;
 
     public bool RequiresSetup => false;
 
-    public SetupResult ApplySetup(GameState state, string setupJson, Guid playerId)
+    // The first seat (the inviter) plays X and moves first; the second plays O.
+    public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds)
+    {
+        GameProposal.RequirePlayers(participantIds, 2, "TicTacToe");
+        var proposal = GameProposal.Read<TicTacToeProposal>(proposedConfig, jsonOptions);
+        var size = proposal is { BoardSize: > 0 } ? proposal.BoardSize : DefaultBoardSize;
+        return JsonSerializer.SerializeToElement(new TicTacToeConfig(size, participantIds[0], participantIds[1]), jsonOptions);
+    }
+
+    public SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId)
         => throw new DomainException("TicTacToe.NoSetup", "Tic-Tac-Toe has no setup phase; board size is creation config.");
 
     // No hidden information: every player sees the full board, projected into the view contract.
-    public string GetPlayerView(GameState state, Guid targetPlayerId)
+    public JsonElement GetPlayerView(GameState state, Guid targetPlayerId)
     {
         var config = ParseConfig(state.ConfigJson);
-        var board = TicTacToeBoard.FromJson(state.BoardState, config.BoardSize);
-        return JsonSerializer.Serialize(board.ToView(config.BoardSize), GameJson.Options);
+        var board = TicTacToeBoard.FromState(state.BoardState, config.BoardSize);
+        return JsonSerializer.SerializeToElement(board.ToView(config.BoardSize), jsonOptions);
     }
 
     public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId)
@@ -43,10 +53,16 @@ public sealed class TicTacToeProcessor : IGameProcessor
         }
 
         var config = ParseConfig(state.ConfigJson);
-        var board = TicTacToeBoard.FromJson(state.BoardState, config.BoardSize);
+        var board = TicTacToeBoard.FromState(state.BoardState, config.BoardSize);
 
         var move = ParseMove(action.Payload);
         var mark = playerId == config.XPlayerId ? "X" : "O";
+
+        if (move.Row < 0 || move.Row >= config.BoardSize || move.Col < 0 || move.Col >= config.BoardSize)
+        {
+            throw new DomainException("TicTacToe.OutOfBounds", $"Move ({move.Row},{move.Col}) is out of bounds.",
+                new Dictionary<string, object> { ["row"] = move.Row, ["col"] = move.Col, ["size"] = config.BoardSize });
+        }
 
         if (board.Get(move.Row, move.Col) is not null)
         {
@@ -61,60 +77,59 @@ public sealed class TicTacToeProcessor : IGameProcessor
         {
             var winnerId = winner == "X" ? config.XPlayerId : config.OPlayerId;
             var losers = state.ParticipantIds.Where(p => p != winnerId);
-            return new TurnResult(winnerId, IsFinished: true, NewBoardState: board.ToJson(),
+            return new TurnResult(winnerId, IsFinished: true, NewBoardState: board.ToState(jsonOptions),
                 Outcome: GameOutcome.SingleWinner(winnerId, losers, "ThreeInARow"));
         }
 
         if (board.IsFull())
         {
-            return new TurnResult(playerId, IsFinished: true, NewBoardState: board.ToJson(),
+            return new TurnResult(playerId, IsFinished: true, NewBoardState: board.ToState(jsonOptions),
                 Outcome: GameOutcome.Draw(state.ParticipantIds, "BoardFull"));
         }
 
         var next = playerId == config.XPlayerId ? config.OPlayerId : config.XPlayerId;
-        return new TurnResult(next, IsFinished: false, NewBoardState: board.ToJson());
+        return new TurnResult(next, IsFinished: false, NewBoardState: board.ToState(jsonOptions));
     }
 
-    private static TicTacToeConfig ParseConfig(string json)
+    private TicTacToeConfig ParseConfig(JsonElement config)
     {
-        if (string.IsNullOrWhiteSpace(json) || json == "{}")
+        if (config.IsEmptyJson())
         {
             throw new DomainException("TicTacToe.MissingConfig", "Tic-Tac-Toe requires boardSize, xPlayerId and oPlayerId.");
         }
 
-        TicTacToeConfig? config;
+        TicTacToeConfig? parsed;
         try
         {
-            config = JsonSerializer.Deserialize<TicTacToeConfig>(json, GameJson.Options);
+            parsed = config.Deserialize<TicTacToeConfig>(jsonOptions);
         }
         catch (JsonException)
         {
-            throw new DomainException("TicTacToe.MissingConfig", "Tic-Tac-Toe config must be JSON with boardSize, xPlayerId and oPlayerId.");
+            throw new DomainException("TicTacToe.MissingConfig", "Tic-Tac-Toe config must have boardSize, xPlayerId and oPlayerId.");
         }
 
-        if (config is null || config.BoardSize <= 0 || config.XPlayerId == Guid.Empty || config.OPlayerId == Guid.Empty)
+        if (parsed is null || parsed.BoardSize <= 0 || parsed.XPlayerId == Guid.Empty || parsed.OPlayerId == Guid.Empty)
         {
             throw new DomainException("TicTacToe.MissingConfig", "Tic-Tac-Toe requires boardSize, xPlayerId and oPlayerId.");
         }
 
-        return config;
+        return parsed;
     }
 
-    private static TicTacToeMove ParseMove(string? payload)
+    private TicTacToeMove ParseMove(JsonElement? payload)
     {
-        if (string.IsNullOrWhiteSpace(payload))
+        if (payload is not { ValueKind: JsonValueKind.Object } move)
         {
-            throw new DomainException("TicTacToe.InvalidMove", "Move payload is required.");
+            throw new DomainException("TicTacToe.InvalidMove", "Move payload must be a JSON object with 'row' and 'col'.");
         }
 
         try
         {
-            return JsonSerializer.Deserialize<TicTacToeMove>(payload, GameJson.Options)
-                ?? throw new JsonException();
+            return move.Deserialize<TicTacToeMove>(jsonOptions) ?? throw new JsonException();
         }
         catch (JsonException)
         {
-            throw new DomainException("TicTacToe.InvalidMove", "Move payload must be JSON with 'row' and 'col'.");
+            throw new DomainException("TicTacToe.InvalidMove", "Move payload must be a JSON object with 'row' and 'col'.");
         }
     }
 }
@@ -126,25 +141,23 @@ public sealed class TicTacToeBoard
 
     private TicTacToeBoard(int size) => _grid = new string?[size, size];
 
-    public static TicTacToeBoard FromJson(string json, int size)
+    public static TicTacToeBoard FromState(JsonElement state, int size)
     {
         var board = new TicTacToeBoard(size);
-        if (string.IsNullOrWhiteSpace(json) || json == "{}")
+        if (state.IsEmptyJson() || !state.TryGetProperty("cells", out var cells))
         {
             return board;
         }
 
-        using var doc = JsonDocument.Parse(json);
-        var cells = doc.RootElement.GetProperty("cells");
         var i = 0;
         foreach (var cell in cells.EnumerateArray())
         {
             var row = i / size;
             var col = i % size;
-            var value = cell.ValueKind == JsonValueKind.Null ? null : cell.GetString();
-            board._grid[row, col] = value;
+            board._grid[row, col] = cell.ValueKind == JsonValueKind.Null ? null : cell.GetString();
             i++;
         }
+
         return board;
     }
 
@@ -216,8 +229,14 @@ public sealed class TicTacToeBoard
         return true;
     }
 
-    /// <summary>Serializes the opaque stored board (row-major cells).</summary>
-    public string ToJson()
+    /// <summary>The opaque stored board (row-major cells), with the platform JSON policy.</summary>
+    public JsonElement ToState(JsonSerializerOptions jsonOptions)
+        => JsonSerializer.SerializeToElement(new { cells = RowMajorCells() }, jsonOptions);
+
+    /// <summary>Projects the board into the per-player view contract.</summary>
+    public TicTacToeView ToView(int size) => new(size, RowMajorCells());
+
+    private string?[] RowMajorCells()
     {
         var size = _grid.GetLength(0);
         var cells = new string?[size * size];
@@ -229,21 +248,6 @@ public sealed class TicTacToeBoard
             }
         }
 
-        return JsonSerializer.Serialize(new { cells });
-    }
-
-    /// <summary>Projects the board into the per-player view contract.</summary>
-    public TicTacToeView ToView(int size)
-    {
-        var cells = new string?[size * size];
-        for (var row = 0; row < size; row++)
-        {
-            for (var col = 0; col < size; col++)
-            {
-                cells[row * size + col] = _grid[row, col];
-            }
-        }
-
-        return new TicTacToeView(size, cells);
+        return cells;
     }
 }

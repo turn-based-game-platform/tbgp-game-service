@@ -4,6 +4,9 @@ namespace TurnBasedGame.GameService.Domain.Games;
 // (creation config in, move in, per-player view out). These are the single source of truth the
 // front-end driver and the service tests build against. No hidden information in this game.
 
+/// <summary>The initiator's proposal: the board size (default 3). Seats (X / O) come from the session.</summary>
+public sealed record TicTacToeProposal(int BoardSize);
+
 /// <summary>Creation config: board size + which player is X (moves first) vs O.</summary>
 public sealed record TicTacToeConfig(int BoardSize, Guid XPlayerId, Guid OPlayerId);
 

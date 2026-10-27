@@ -23,7 +23,7 @@ public sealed class SubmitSetupCommandHandler(
         }
 
         var processor = processorRegistry.Get(session.GameType);
-        var result = session.SubmitSetup(processor, cmd.PlayerId, cmd.SetupJson);
+        var result = session.SubmitSetup(processor, cmd.PlayerId, cmd.Setup);
         if (result.IsSuccess)
         {
             cacheEviction.Evict(GameSessionCacheKeys.ById(cmd.SessionId));

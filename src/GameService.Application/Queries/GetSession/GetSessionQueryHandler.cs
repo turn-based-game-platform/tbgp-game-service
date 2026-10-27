@@ -39,11 +39,6 @@ public sealed class GetSessionQueryHandler(
 
         // Project the board to what THIS player is allowed to see (the processor strips hidden info —
         // e.g. an opponent's un-hit ships). Computed per-request, never cached: the view is per-player.
-        var processor = processorRegistry.Get(dto.GameType);
-        var state = new GameState(
-            dto.Id, dto.GameType, dto.Participants.Select(p => p.PlayerId).ToList(),
-            dto.CurrentTurnParticipantId ?? Guid.Empty, dto.CurrentStepNumber, dto.BoardState, dto.ConfigJson);
-
-        return dto with { BoardState = processor.GetPlayerView(state, query.RequestingPlayerId) };
+        return dto.ForPlayer(processorRegistry, query.RequestingPlayerId);
     }
 }

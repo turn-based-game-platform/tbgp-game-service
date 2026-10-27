@@ -1,12 +1,13 @@
+using System.Text.Json;
 using Platform.Shared.Kernel.Primitives;
 using TurnBasedGame.GameService.Domain.Entities;
 
 namespace TurnBasedGame.GameService.Domain.Games;
 
 /// <summary>
-/// MVP stub game: no rules. EndTurn passes the turn to the next participant
-/// (round-robin); Finish ends the session. This is the placeholder processor that
-/// will be replaced by real game plugins (Tic-Tac-Toe, Battleship) at final release.
+/// Technical reference game: no rules. EndTurn passes the turn to the next participant
+/// (round-robin); Finish ends the session. It has no contracts of its own, so it needs no JSON
+/// options: its config is empty and its state is passed through as-is.
 /// </summary>
 public sealed class StubGameProcessor : IGameProcessor
 {
@@ -16,11 +17,13 @@ public sealed class StubGameProcessor : IGameProcessor
 
     public bool RequiresSetup => false;
 
-    public SetupResult ApplySetup(GameState state, string setupJson, Guid playerId)
+    public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds) => EmptyJson.Object;
+
+    public SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId)
         => throw new DomainException("Stub.NoSetup", "The stub game has no setup phase.");
 
     // No hidden information: every player sees the full board.
-    public string GetPlayerView(GameState state, Guid targetPlayerId) => state.BoardState;
+    public JsonElement GetPlayerView(GameState state, Guid targetPlayerId) => state.BoardState;
 
     public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId)
     {

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MediatR;
 using Platform.Shared.Kernel.Primitives;
 using Platform.Shared.Security;
@@ -63,7 +64,8 @@ public static class GameEndpoints
             return Results.Unauthorized();
         }
 
-        var result = await mediator.Send(new SubmitSetupCommand(id, userId, request.Setup), ct);
+        // A missing setup reaches the processor as Undefined, which rejects it with its own typed error (422).
+        var result = await mediator.Send(new SubmitSetupCommand(id, userId, request.Setup ?? default), ct);
         return result.ToProblem(http);
     }
 
@@ -78,7 +80,7 @@ public static class GameEndpoints
         {
             "EndTurn" => TurnAction.EndTurn,
             "Finish" => TurnAction.Finish,
-            "Move" => TurnAction.Move(request.Payload ?? "{}"),
+            "Move" => TurnAction.Move(request.Payload),
             _ => null
         };
 
@@ -125,6 +127,9 @@ public static class GameEndpoints
     }
 }
 
-public sealed record MakeTurnRequest(string Action, string? Payload = null);
-public sealed record SubmitSetupRequest(string Setup);
+/// <summary>A turn: <c>Action</c> is EndTurn / Finish / Move; <c>Payload</c> is the game's move contract as a JSON object.</summary>
+public sealed record MakeTurnRequest(string Action, JsonElement? Payload = null);
+
+/// <summary>A setup submission: <c>Setup</c> is the game's setup contract (e.g. the Battleship fleet) as a JSON object.</summary>
+public sealed record SubmitSetupRequest(JsonElement? Setup);
 public sealed record RollbackRequest(int TargetStepNumber);

@@ -11,7 +11,7 @@ namespace TurnBasedGame.GameService.Domain.Games;
 /// auto-passed; when neither can move (or the board is full) the game ends — more discs wins, equal is
 /// a draw. Board size is creation config (even, default 8). Wire contract: <c>ReversiContracts.cs</c>.
 /// </summary>
-public sealed class ReversiProcessor : IGameProcessor
+public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameProcessor
 {
     public const string GameTypeKey = "reversi";
     public const int DefaultSize = 8;
@@ -30,23 +30,32 @@ public sealed class ReversiProcessor : IGameProcessor
 
     public bool RequiresSetup => false;
 
-    public SetupResult ApplySetup(GameState state, string setupJson, Guid playerId)
+    // Seats decide the colours (first = Black), so the config is just the board size.
+    public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds)
+    {
+        GameProposal.RequirePlayers(participantIds, 2, "Reversi");
+        var proposal = GameProposal.Read<ReversiConfig>(proposedConfig, jsonOptions);
+        var size = proposal is { BoardSize: > 0 } ? proposal.BoardSize : DefaultSize;
+        return JsonSerializer.SerializeToElement(new ReversiConfig(size), jsonOptions);
+    }
+
+    public SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId)
         => throw new DomainException("Reversi.NoSetup", "Reversi has no setup phase; board size is creation config.");
 
     // No hidden information: every player sees the full board, projected into the view contract.
-    public string GetPlayerView(GameState state, Guid targetPlayerId)
+    public JsonElement GetPlayerView(GameState state, Guid targetPlayerId)
     {
-        var board = Board.Load(state);
-        return JsonSerializer.Serialize(new ReversiView(board.Size, board.Cells), GameJson.Options);
+        var board = Board.Load(state, jsonOptions);
+        return JsonSerializer.SerializeToElement(new ReversiView(board.Size, board.Cells), jsonOptions);
     }
 
     public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId)
     {
-        var board = Board.Load(state);
+        var board = Board.Load(state, jsonOptions);
 
         if (action.Type == TurnAction.Finish.Type)
         {
-            return new TurnResult(playerId, IsFinished: true, board.ToJson(),
+            return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions),
                 Outcome: GameOutcome.Aborted(state.ParticipantIds, "Finished"));
         }
 
@@ -76,15 +85,15 @@ public sealed class ReversiProcessor : IGameProcessor
         // is auto-passed) if THEY still have one; otherwise the game is over.
         if (board.HasMove(opponentColor))
         {
-            return new TurnResult(PlayerOf(state, opponentColor), IsFinished: false, board.ToJson());
+            return new TurnResult(PlayerOf(state, opponentColor), IsFinished: false, board.ToState(jsonOptions));
         }
 
         if (board.HasMove(color))
         {
-            return new TurnResult(playerId, IsFinished: false, board.ToJson());
+            return new TurnResult(playerId, IsFinished: false, board.ToState(jsonOptions));
         }
 
-        return new TurnResult(playerId, IsFinished: true, board.ToJson(), Outcome: Decide(state, board));
+        return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions), Outcome: Decide(state, board));
     }
 
     private static GameOutcome Decide(GameState state, Board board)
@@ -110,26 +119,26 @@ public sealed class ReversiProcessor : IGameProcessor
     private static Guid PlayerOf(GameState state, string color)
         => color == Black ? state.ParticipantIds[0] : state.ParticipantIds[1];
 
-    private static (int Row, int Col) ParseMove(string? payload, int size)
+    private (int Row, int Col) ParseMove(JsonElement? payload, int size)
     {
-        if (string.IsNullOrWhiteSpace(payload))
+        if (payload is not { ValueKind: JsonValueKind.Object } json)
         {
-            throw new DomainException("Reversi.InvalidMove", "Move payload is required.");
+            throw new DomainException("Reversi.InvalidMove", "Move payload must be a JSON object with 'row' and 'col'.");
         }
 
         ReversiMove? move;
         try
         {
-            move = JsonSerializer.Deserialize<ReversiMove>(payload, GameJson.Options);
+            move = json.Deserialize<ReversiMove>(jsonOptions);
         }
         catch (JsonException)
         {
-            throw new DomainException("Reversi.InvalidMove", "Move payload must be JSON with 'row' and 'col'.");
+            throw new DomainException("Reversi.InvalidMove", "Move payload must be a JSON object with 'row' and 'col'.");
         }
 
         if (move is null)
         {
-            throw new DomainException("Reversi.InvalidMove", "Move payload must be JSON with 'row' and 'col'.");
+            throw new DomainException("Reversi.InvalidMove", "Move payload must be a JSON object with 'row' and 'col'.");
         }
 
         if (move.Row < 0 || move.Row >= size || move.Col < 0 || move.Col >= size)
@@ -147,14 +156,14 @@ public sealed class ReversiProcessor : IGameProcessor
         public int Size { get; set; }
         public string?[] Cells { get; set; } = [];
 
-        public static Board Load(GameState state)
+        public static Board Load(GameState state, JsonSerializerOptions jsonOptions)
         {
-            if (!string.IsNullOrWhiteSpace(state.BoardState) && state.BoardState != "{}")
+            if (!state.BoardState.IsEmptyJson())
             {
-                return JsonSerializer.Deserialize<Board>(state.BoardState, GameJson.Options)!;
+                return state.BoardState.Deserialize<Board>(jsonOptions)!;
             }
 
-            return Fresh(ReadSize(state.ConfigJson));
+            return Fresh(ReadSize(state.ConfigJson, jsonOptions));
         }
 
         private static Board Fresh(int size)
@@ -169,7 +178,7 @@ public sealed class ReversiProcessor : IGameProcessor
             return board;
         }
 
-        public string ToJson() => JsonSerializer.Serialize(this, GameJson.Options);
+        public JsonElement ToState(JsonSerializerOptions jsonOptions) => JsonSerializer.SerializeToElement(this, jsonOptions);
 
         public string? Get(int r, int c) => Cells[r * Size + c];
 
@@ -225,14 +234,14 @@ public sealed class ReversiProcessor : IGameProcessor
             return false;
         }
 
-        private static int ReadSize(string configJson)
+        private static int ReadSize(JsonElement config, JsonSerializerOptions jsonOptions)
         {
             var size = DefaultSize;
-            if (!string.IsNullOrWhiteSpace(configJson) && configJson != "{}")
+            if (!config.IsEmptyJson())
             {
                 try
                 {
-                    var cfg = JsonSerializer.Deserialize<ReversiConfig>(configJson, GameJson.Options);
+                    var cfg = config.Deserialize<ReversiConfig>(jsonOptions);
                     if (cfg is not null && cfg.BoardSize > 0)
                     {
                         size = cfg.BoardSize;

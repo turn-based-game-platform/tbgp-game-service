@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -84,15 +85,22 @@ public abstract class GameWebAppTestBase
         return client;
     }
 
-    /// <summary>Seeds a 2-player in-progress session (as the InviteAccepted consumer would).</summary>
-    protected async Task<GameSession> SeedSessionAsync(Guid inviterId, Guid inviteeId)
+    /// <summary>Seeds a 2-player in-progress stub session (as the InviteAccepted consumer would).</summary>
+    protected Task<GameSession> SeedSessionAsync(Guid inviterId, Guid inviteeId)
+        => SeedSessionAsync(StubGameProcessor.GameTypeKey, EmptyJson.Object, inviterId, inviteeId);
+
+    /// <summary>
+    /// Seeds a 2-player session of the given game with the app's own (DI-registered, policy-configured)
+    /// processor; games with a setup phase are left in Setup.
+    /// </summary>
+    protected async Task<GameSession> SeedSessionAsync(string gameType, JsonElement proposal, Guid inviterId, Guid inviteeId)
     {
         using var scope = Factory.Services.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<IGameSessionRepository>();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var processor = scope.ServiceProvider.GetRequiredService<IGameProcessorRegistry>().Get(gameType);
 
-        var session = GameSession.CreateFromInvite(
-            Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", inviterId, inviteeId);
+        var session = GameSession.CreateFromInvite(processor, Guid.CreateVersion7(), proposal, inviterId, inviteeId);
         await repo.AddAsync(session, CancellationToken.None);
         await db.SaveChangesAsync();
         return session;

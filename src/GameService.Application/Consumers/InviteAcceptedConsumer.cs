@@ -8,10 +8,10 @@ using TurnBasedGame.GameService.Domain.Repositories;
 namespace TurnBasedGame.GameService.Application.Consumers;
 
 /// <summary>
-/// Consumes <c>chat-service.invite-accepted</c> and creates a GameSession with the
-/// two participants. The session starts immediately (both players known). The
+/// Consumes <c>chat-service.invite-accepted</c> and creates a GameSession with the two participants.
+/// The invite's ProposedConfig selects the game (<c>gameType</c>, default the stub) and carries the
+/// initiator's options; the game's processor turns them into the creation config. The
 /// GameSessionStarted event is raised by the aggregate and published via Outbox.
-/// The invite's ProposedConfig carries the game type and its config (e.g. board size).
 /// </summary>
 public sealed class InviteAcceptedConsumer(
     IGameSessionRepository sessionRepo,
@@ -21,74 +21,40 @@ public sealed class InviteAcceptedConsumer(
     {
         var msg = context.Message;
 
-        var (gameType, configJson) = ResolveGame(msg.ProposedConfig, msg.InviterId, msg.InviteeId);
+        var proposal = ReadProposal(msg.ProposedConfig);
+        var processor = processorRegistry.Get(GameTypeOf(proposal));
 
-        // Games with a setup phase (e.g. Battleship) are created in Setup and wait for placements;
-        // others start immediately. The processor knows which.
-        var requiresSetup = processorRegistry.Get(gameType).RequiresSetup;
-
-        var session = GameSession.CreateFromInvite(
-            msg.InviteId,
-            gameType,
-            configJson,
-            msg.InviterId,
-            msg.InviteeId,
-            requiresSetup);
+        var session = GameSession.CreateFromInvite(processor, msg.InviteId, proposal, msg.InviterId, msg.InviteeId);
 
         await sessionRepo.AddAsync(session, context.CancellationToken);
         await sessionRepo.SaveChangesAsync(context.CancellationToken);
     }
 
     /// <summary>
-    /// Reads gameType + config from the invite's ProposedConfig. Defaults to the stub
-    /// game. For Tic-Tac-Toe, the inviter is X (moves first) and the invitee is O.
+    /// The one place the proposal arrives as text (this chat contract predates the structured boundary
+    /// and is replaced by the game-lobby flow). Parsed once, here, at the bus edge; a malformed proposal
+    /// falls back to the stub game with no options.
     /// </summary>
-    private static (string GameType, string ConfigJson) ResolveGame(string proposedConfig, Guid inviterId, Guid inviteeId)
+    private static JsonElement ReadProposal(string proposedConfig)
     {
-        var gameType = StubGameProcessor.GameTypeKey;
-        var configJson = "{}";
-
-        if (!string.IsNullOrWhiteSpace(proposedConfig) && proposedConfig != "{}")
+        if (string.IsNullOrWhiteSpace(proposedConfig))
         {
-            try
-            {
-                using var doc = JsonDocument.Parse(proposedConfig);
-                var root = doc.RootElement;
-
-                if (root.TryGetProperty("gameType", out var gt) && gt.ValueKind == JsonValueKind.String)
-                {
-                    gameType = gt.GetString()!;
-                }
-
-                if (gameType == TicTacToeProcessor.GameTypeKey)
-                {
-                    var boardSize = root.TryGetProperty("boardSize", out var bs) ? bs.GetInt32() : 3;
-                    configJson = JsonSerializer.Serialize(new
-                    {
-                        boardSize,
-                        xPlayerId = inviterId,
-                        oPlayerId = inviteeId
-                    });
-                }
-                else if (gameType == BattleshipProcessor.GameTypeKey)
-                {
-                    var boardSize = root.TryGetProperty("boardSize", out var bs) ? bs.GetInt32() : BattleshipProcessor.MinSize;
-                    configJson = JsonSerializer.Serialize(new { boardSize });
-                }
-                else if (gameType == ReversiProcessor.GameTypeKey)
-                {
-                    var boardSize = root.TryGetProperty("boardSize", out var bs) ? bs.GetInt32() : ReversiProcessor.DefaultSize;
-                    configJson = JsonSerializer.Serialize(new { boardSize });
-                }
-            }
-            catch (JsonException)
-            {
-                // Fall back to stub on malformed config.
-                gameType = StubGameProcessor.GameTypeKey;
-                configJson = "{}";
-            }
+            return EmptyJson.Object;
         }
 
-        return (gameType, configJson);
+        try
+        {
+            using var document = JsonDocument.Parse(proposedConfig);
+            return document.RootElement.ValueKind == JsonValueKind.Object ? document.RootElement.Clone() : EmptyJson.Object;
+        }
+        catch (JsonException)
+        {
+            return EmptyJson.Object;
+        }
     }
+
+    private static string GameTypeOf(JsonElement proposal)
+        => proposal.TryGetProperty("gameType", out var gameType) && gameType.ValueKind == JsonValueKind.String
+            ? gameType.GetString()!
+            : StubGameProcessor.GameTypeKey;
 }

@@ -1,6 +1,9 @@
+using System.Text.Json;
 using FluentAssertions;
 using NUnit.Framework;
+using Platform.Shared.Kernel.Serialization;
 using TurnBasedGame.GameService.Domain.Entities;
+using TurnBasedGame.GameService.Domain.Events;
 using TurnBasedGame.GameService.Domain.Games;
 
 namespace TurnBasedGame.GameService.Domain.Tests.Entities;
@@ -10,23 +13,67 @@ public sealed class GameSessionStateMachineTests
 {
     private static readonly Guid InviterId = Guid.CreateVersion7();
     private static readonly Guid InviteeId = Guid.CreateVersion7();
+    private static readonly JsonSerializerOptions Json = PlatformJson.CreateDefault();
     private readonly StubGameProcessor _processor = new();
+
+    private static GameSession NewSession(IGameProcessor processor) =>
+        GameSession.CreateFromInvite(processor, Guid.CreateVersion7(), EmptyJson.Object, InviterId, InviteeId);
+
+    private GameSession NewStubSession() => NewSession(_processor);
 
     [Test]
     public void CreateFromInvite_ShouldStartInProgress_WithInviterFirst()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
+        var session = NewStubSession();
 
         session.Status.Should().Be(GameSessionStatus.InProgress);
+        session.GameType.Should().Be(StubGameProcessor.GameTypeKey, "the game type comes from the processor");
         session.CurrentTurnParticipantId.Should().Be(InviterId);
         session.Participants.Should().HaveCount(2);
         session.CurrentStepNumber.Should().Be(0);
     }
 
     [Test]
+    public void CreateFromInvite_ForAGameWithSetup_ShouldStayInSetup_AndNotStart()
+    {
+        var session = NewSession(new BattleshipProcessor(Json));
+
+        session.Status.Should().Be(GameSessionStatus.Setup, "the processor declares a setup phase");
+        session.CurrentTurnParticipantId.Should().BeNull();
+        session.DomainEvents.OfType<GameSessionStartedDomainEvent>().Should().BeEmpty();
+    }
+
+    [Test]
+    public void CreateFromInvite_ShouldLetTheProcessorBuildTheConfig_FromTheProposalAndSeats()
+    {
+        var proposal = JsonSerializer.SerializeToElement(new TicTacToeProposal(4), Json);
+
+        var session = GameSession.CreateFromInvite(
+            new TicTacToeProcessor(Json), Guid.CreateVersion7(), proposal, InviterId, InviteeId);
+
+        var config = session.ConfigJson.Deserialize<TicTacToeConfig>(Json)!;
+        config.Should().Be(new TicTacToeConfig(4, InviterId, InviteeId), "the inviter (first seat) plays X");
+    }
+
+    [Test]
+    public void Start_ShouldRaiseStartedEvent_WithEachPlayersOwnView()
+    {
+        var session = NewSession(new ViewingStubProcessor());
+
+        var evt = session.DomainEvents.OfType<GameSessionStartedDomainEvent>().Single();
+        evt.GameType.Should().Be("viewing-stub");
+        evt.FirstTurnParticipantId.Should().Be(InviterId);
+        evt.Views.Should().HaveCount(2);
+        evt.Views.Should().ContainSingle(v => v.PlayerId == InviterId)
+            .Which.View.GetProperty("viewer").GetGuid().Should().Be(InviterId);
+        evt.Views.Should().ContainSingle(v => v.PlayerId == InviteeId)
+            .Which.View.GetProperty("viewer").GetGuid().Should().Be(InviteeId);
+    }
+
+    [Test]
     public void EndTurn_ShouldSwitchToNextParticipant_RoundRobin()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
+        var session = NewStubSession();
 
         var result = session.MakeTurn(_processor, InviterId, TurnAction.EndTurn);
 
@@ -38,7 +85,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void EndTurn_ShouldWrapBackToFirstParticipant()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
+        var session = NewStubSession();
 
         session.MakeTurn(_processor, InviterId, TurnAction.EndTurn);
         session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn);
@@ -48,9 +95,55 @@ public sealed class GameSessionStateMachineTests
     }
 
     [Test]
+    public void MakeTurn_ShouldRaiseTurnMadeEvent_WithPerPlayerViews()
+    {
+        var session = NewSession(new ViewingStubProcessor());
+
+        session.MakeTurn(new ViewingStubProcessor(), InviterId, TurnAction.EndTurn);
+
+        var evt = session.DomainEvents.OfType<GameTurnMadeDomainEvent>().Single();
+        evt.GameType.Should().Be("viewing-stub");
+        evt.ActedByParticipantId.Should().Be(InviterId);
+        evt.NextTurnParticipantId.Should().Be(InviteeId);
+        // One slice per participant, each projected for THAT player (the anti-cheat boundary: the
+        // aggregate asks the processor for each participant's own view, never a shared one).
+        evt.Views.Should().HaveCount(2);
+        evt.Views.Should().ContainSingle(v => v.PlayerId == InviterId)
+            .Which.View.GetProperty("viewer").GetGuid().Should().Be(InviterId);
+        evt.Views.Should().ContainSingle(v => v.PlayerId == InviteeId)
+            .Which.View.GetProperty("viewer").GetGuid().Should().Be(InviteeId);
+    }
+
+    [Test]
+    public void MakeTurn_OnFinishingMove_ShouldStillCarryPerPlayerViews()
+    {
+        var session = NewSession(new WinningStubProcessor(InviterId));
+
+        session.MakeTurn(new WinningStubProcessor(InviterId), InviterId, TurnAction.Finish);
+
+        var evt = session.DomainEvents.OfType<GameTurnMadeDomainEvent>().Single();
+        evt.Views.Should().HaveCount(2);
+        evt.Views.Select(v => v.PlayerId).Should().BeEquivalentTo(new[] { InviterId, InviteeId });
+    }
+
+    [Test]
+    public void MakeTurn_ShouldJournalTheResultingBoard_AndWhoseTurnIsNext()
+    {
+        var counter = new CountingProcessor();
+        var session = NewSession(counter);
+
+        session.MakeTurn(counter, InviterId, TurnAction.EndTurn);
+
+        var entry = session.TurnHistory.Single();
+        entry.StepNumber.Should().Be(1);
+        entry.BoardStateAfter.GetProperty("turns").GetInt32().Should().Be(1);
+        entry.NextTurnParticipantId.Should().Be(InviteeId);
+    }
+
+    [Test]
     public void MakeTurn_NotYourTurn_ShouldFail()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
+        var session = NewStubSession();
 
         var result = session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn);
 
@@ -61,7 +154,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void Finish_ShouldTransitionToFinished()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
+        var session = NewStubSession();
 
         var result = session.MakeTurn(_processor, InviterId, TurnAction.Finish);
 
@@ -73,7 +166,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void MakeTurn_WhenProcessorReturnsWinner_ShouldRecordDecidedOutcome()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), "winning-stub", "{}", InviterId, InviteeId);
+        var session = NewSession(new WinningStubProcessor(InviterId));
 
         var result = session.MakeTurn(new WinningStubProcessor(InviterId), InviterId, TurnAction.Finish);
 
@@ -89,7 +182,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void StubFinish_ShouldRecordAbortedOutcome()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
+        var session = NewStubSession();
 
         session.MakeTurn(_processor, InviterId, TurnAction.Finish);
 
@@ -100,7 +193,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void ForceFinish_WithoutOutcome_ShouldRecordAborted()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
+        var session = NewStubSession();
 
         session.ForceFinish(Guid.CreateVersion7());
 
@@ -112,7 +205,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void ForceFinish_WithExplicitDraw_ShouldRecordDraw()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
+        var session = NewStubSession();
 
         session.ForceFinish(Guid.CreateVersion7(), GameOutcome.Draw([InviterId, InviteeId], "AdminDraw"));
 
@@ -123,7 +216,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void MakeTurn_AfterFinish_ShouldFail()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
+        var session = NewStubSession();
         session.MakeTurn(_processor, InviterId, TurnAction.Finish);
 
         var result = session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn);
@@ -135,7 +228,7 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void ForceFinish_ShouldTransitionToFinished()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
+        var session = NewStubSession();
 
         var result = session.ForceFinish(Guid.CreateVersion7());
 
@@ -146,11 +239,11 @@ public sealed class GameSessionStateMachineTests
     [Test]
     public void RollbackTo_ShouldRestoreStep_AndMarkSuperseded()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
+        var session = NewStubSession();
         session.MakeTurn(_processor, InviterId, TurnAction.EndTurn); // step 1
         session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn); // step 2
 
-        var result = session.RollbackTo(1);
+        var result = session.RollbackTo(_processor, 1);
 
         result.IsSuccess.Should().BeTrue();
         session.CurrentStepNumber.Should().Be(1);
@@ -158,26 +251,157 @@ public sealed class GameSessionStateMachineTests
     }
 
     [Test]
+    public void RollbackTo_ShouldHandTheTurnToThePlayerDueAfterThatStep_NotToTheOneWhoActed()
+    {
+        var session = NewStubSession();
+        session.MakeTurn(_processor, InviterId, TurnAction.EndTurn); // step 1 → invitee's turn
+        session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn); // step 2 → inviter's turn
+
+        session.RollbackTo(_processor, 1);
+
+        session.CurrentTurnParticipantId.Should().Be(InviteeId,
+            "after step 1 it was the invitee's turn — the inviter must not move twice");
+    }
+
+    [Test]
+    public void RollbackTo_ShouldRestoreTheBoardAsItStoodAfterThatStep()
+    {
+        var counter = new CountingProcessor();
+        var session = NewSession(counter);
+        session.MakeTurn(counter, InviterId, TurnAction.EndTurn); // board: turns=1
+        session.MakeTurn(counter, InviteeId, TurnAction.EndTurn); // board: turns=2
+        session.MakeTurn(counter, InviterId, TurnAction.EndTurn); // board: turns=3
+
+        session.RollbackTo(counter, 1);
+
+        session.BoardState.GetProperty("turns").GetInt32().Should().Be(1);
+    }
+
+    [Test]
+    public void RollbackTo_StepZero_ShouldRestoreTheBoardPlayBeganFrom()
+    {
+        var counter = new CountingProcessor();
+        var session = NewSession(counter);
+        session.MakeTurn(counter, InviterId, TurnAction.EndTurn);
+        session.MakeTurn(counter, InviteeId, TurnAction.EndTurn);
+
+        session.RollbackTo(counter, 0);
+
+        session.BoardState.IsEmptyJson().Should().BeTrue("no turn had been played at step 0");
+        session.CurrentTurnParticipantId.Should().Be(InviterId, "the first seat moves first");
+    }
+
+    [Test]
+    public void RollbackTo_OfAFinishedGame_ShouldReopenIt_AndClearItsOutcome()
+    {
+        var session = NewSession(new WinningStubProcessor(InviterId, finishOnStep: 2));
+        var processor = new WinningStubProcessor(InviterId, finishOnStep: 2);
+        session.MakeTurn(processor, InviterId, TurnAction.EndTurn); // step 1
+        session.MakeTurn(processor, InviteeId, TurnAction.EndTurn); // step 2 — finishes, inviter wins
+        session.Status.Should().Be(GameSessionStatus.Finished);
+
+        session.RollbackTo(processor, 1);
+
+        session.Status.Should().Be(GameSessionStatus.InProgress);
+        session.FinishedAtUtc.Should().BeNull();
+        session.EndKind.Should().BeNull("the outcome no longer holds once the game is re-opened");
+        session.EndReason.Should().BeNull();
+        session.Participants.Should().OnlyContain(p =>
+            p.Standing == ParticipantStanding.Undecided && p.Rank == null && p.Score == null);
+    }
+
+    [Test]
+    public void RollbackTo_ShouldRaiseRolledBackEvent_WithEachPlayersOwnView()
+    {
+        var viewing = new ViewingStubProcessor();
+        var session = NewSession(viewing);
+        session.MakeTurn(viewing, InviterId, TurnAction.EndTurn);
+        session.MakeTurn(viewing, InviteeId, TurnAction.EndTurn);
+
+        session.RollbackTo(viewing, 1);
+
+        var evt = session.DomainEvents.OfType<GameSessionRolledBackDomainEvent>().Single();
+        evt.StepNumber.Should().Be(1);
+        evt.CurrentTurnParticipantId.Should().Be(InviteeId);
+        evt.Views.Should().HaveCount(2);
+        evt.Views.Should().ContainSingle(v => v.PlayerId == InviteeId)
+            .Which.View.GetProperty("viewer").GetGuid().Should().Be(InviteeId);
+    }
+
+    [Test]
+    public void RollbackTo_WithoutTheJournalLoaded_ShouldRefuse_RatherThanCorruptTheGame()
+    {
+        var session = NewStubSession();
+        session.MakeTurn(_processor, InviterId, TurnAction.EndTurn);
+        session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn);
+        session.LoadJournal([], []); // as if loaded from the DB without its journal
+
+        var act = () => session.RollbackTo(_processor, 1);
+
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Test]
     public void RollbackTo_InvalidStep_ShouldFail()
     {
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", InviterId, InviteeId);
+        var session = NewStubSession();
 
-        var result = session.RollbackTo(5);
+        var result = session.RollbackTo(_processor, 5);
 
         result.IsSuccess.Should().BeFalse();
         result.Errors[0].Code.Should().Be("GameSession.InvalidTargetStep");
     }
 
-    /// <summary>Processor that declares a single winner and finishes on any action.</summary>
-    private sealed class WinningStubProcessor(Guid winner) : IGameProcessor
+    /// <summary>Processor that never finishes and returns a per-player view tagged with the target id.</summary>
+    private sealed class ViewingStubProcessor : IGameProcessor
+    {
+        public string GameType => "viewing-stub";
+        public bool RequiresSetup => false;
+        public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds) => EmptyJson.Object;
+        public SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId) => throw new NotSupportedException();
+        public JsonElement GetPlayerView(GameState state, Guid targetPlayerId) =>
+            JsonSerializer.SerializeToElement(new { viewer = targetPlayerId });
+
+        public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId) =>
+            new(NextOf(state, playerId), IsFinished: false, NewBoardState: state.BoardState);
+    }
+
+    /// <summary>Processor whose board counts the turns played — makes a restored board observable.</summary>
+    private sealed class CountingProcessor : IGameProcessor
+    {
+        public string GameType => "counting-stub";
+        public bool RequiresSetup => false;
+        public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds) => EmptyJson.Object;
+        public SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId) => throw new NotSupportedException();
+        public JsonElement GetPlayerView(GameState state, Guid targetPlayerId) => state.BoardState;
+
+        public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId)
+        {
+            var turns = state.BoardState.IsEmptyJson() ? 0 : state.BoardState.GetProperty("turns").GetInt32();
+            return new(NextOf(state, playerId), IsFinished: false,
+                NewBoardState: JsonSerializer.SerializeToElement(new { turns = turns + 1 }));
+        }
+    }
+
+    /// <summary>Processor that declares a single winner on the given step (on any action by default).</summary>
+    private sealed class WinningStubProcessor(Guid winner, int finishOnStep = 1) : IGameProcessor
     {
         public string GameType => "winning-stub";
         public bool RequiresSetup => false;
-        public SetupResult ApplySetup(GameState state, string setupJson, Guid playerId) => throw new NotSupportedException();
-        public string GetPlayerView(GameState state, Guid targetPlayerId) => state.BoardState;
+        public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds) => EmptyJson.Object;
+        public SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId) => throw new NotSupportedException();
+        public JsonElement GetPlayerView(GameState state, Guid targetPlayerId) => JsonSerializer.SerializeToElement(new { });
 
         public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId) =>
-            new(winner, IsFinished: true, NewBoardState: state.BoardState,
-                Outcome: GameOutcome.SingleWinner(winner, state.ParticipantIds.Where(p => p != winner)));
+            state.CurrentStepNumber + 1 >= finishOnStep
+                ? new(winner, IsFinished: true, NewBoardState: state.BoardState,
+                    Outcome: GameOutcome.SingleWinner(winner, state.ParticipantIds.Where(p => p != winner)))
+                : new(NextOf(state, playerId), IsFinished: false, NewBoardState: state.BoardState);
+    }
+
+    private static Guid NextOf(GameState state, Guid playerId)
+    {
+        var ids = state.ParticipantIds;
+        return ids[(ids.ToList().IndexOf(playerId) + 1) % ids.Count];
     }
 }

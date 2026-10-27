@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Platform.Shared.Kernel.Domain;
 using Platform.Shared.Kernel.Primitives;
 
@@ -5,7 +6,8 @@ namespace TurnBasedGame.GameService.Domain.Entities;
 
 /// <summary>
 /// Append-only journal of turns. Never mutated — rollback marks superseded entries
-/// with IsSuperseded instead of deleting them.
+/// with IsSuperseded instead of deleting them. Each entry keeps the board it produced and whose turn
+/// came next, so a rollback to that step restores the game exactly as it stood right after it.
 /// </summary>
 public sealed class TurnHistory : Entity<Guid>
 {
@@ -13,24 +15,39 @@ public sealed class TurnHistory : Entity<Guid>
     public int StepNumber { get; private set; }
     public Guid ActedByParticipantId { get; private set; }
     public string ActionType { get; private set; } = null!;
-    public string? ActionPayload { get; private set; }
+
+    /// <summary>The move payload as structured JSON; null for EndTurn / Finish.</summary>
+    public JsonElement? ActionPayload { get; private set; }
+
+    /// <summary>The board right after this turn — what a rollback to this step restores.</summary>
+    public JsonElement BoardStateAfter { get; private set; }
+
+    /// <summary>Whose turn it was right after this turn; null when this turn finished the game.</summary>
+    public Guid? NextTurnParticipantId { get; private set; }
+
     public bool IsSuperseded { get; private set; }
     public DateTime OccurredAtUtc { get; private set; }
 
     private TurnHistory() { }
 
-    private TurnHistory(Guid id, Guid gameSessionId, int stepNumber, Guid actedByParticipantId, TurnAction action) : base(id)
+    private TurnHistory(
+        Guid id, Guid gameSessionId, int stepNumber, Guid actedByParticipantId, TurnAction action,
+        JsonElement boardStateAfter, Guid? nextTurnParticipantId) : base(id)
     {
         GameSessionId = gameSessionId;
         StepNumber = stepNumber;
         ActedByParticipantId = actedByParticipantId;
         ActionType = action.Type;
         ActionPayload = action.Payload;
+        BoardStateAfter = boardStateAfter;
+        NextTurnParticipantId = nextTurnParticipantId;
         OccurredAtUtc = DateTime.UtcNow;
     }
 
-    public static TurnHistory Record(Guid gameSessionId, int stepNumber, Guid actedByParticipantId, TurnAction action)
-        => new(GuidV7.NewGuid(), gameSessionId, stepNumber, actedByParticipantId, action);
+    public static TurnHistory Record(
+        Guid gameSessionId, int stepNumber, Guid actedByParticipantId, TurnAction action,
+        JsonElement boardStateAfter, Guid? nextTurnParticipantId)
+        => new(GuidV7.NewGuid(), gameSessionId, stepNumber, actedByParticipantId, action, boardStateAfter, nextTurnParticipantId);
 
     public void MarkSuperseded() => IsSuperseded = true;
 }
