@@ -19,7 +19,7 @@ namespace TurnBasedGame.GameService.Integration.Tests;
 public sealed class GameSessionCacheTests
 {
     private static GameSession NewSession(Guid inviter, Guid invitee) =>
-        GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", inviter, invitee);
+        GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviter, invitee);
 
     [Test]
     public async Task GetSession_second_read_is_served_from_cache()
@@ -27,7 +27,7 @@ public sealed class GameSessionCacheTests
         var inviter = Guid.CreateVersion7();
         var session = NewSession(inviter, Guid.CreateVersion7());
         var repo = new CountingRepository(session);
-        var handler = new GetSessionQueryHandler(repo, new InMemoryPlatformCache());
+        var handler = new GetSessionQueryHandler(repo, new StubRegistry(), new InMemoryPlatformCache());
 
         var first = await handler.Handle(new GetSessionQuery(session.Id, inviter), default);
         var second = await handler.Handle(new GetSessionQuery(session.Id, inviter), default);
@@ -42,7 +42,7 @@ public sealed class GameSessionCacheTests
     {
         var inviter = Guid.CreateVersion7();
         var session = NewSession(inviter, Guid.CreateVersion7());
-        var handler = new GetSessionQueryHandler(new CountingRepository(session), new InMemoryPlatformCache());
+        var handler = new GetSessionQueryHandler(new CountingRepository(session), new StubRegistry(), new InMemoryPlatformCache());
 
         await handler.Handle(new GetSessionQuery(session.Id, inviter), default);               // participant → caches
         var stranger = await handler.Handle(new GetSessionQuery(session.Id, Guid.CreateVersion7()), default);
@@ -58,7 +58,7 @@ public sealed class GameSessionCacheTests
         var repo = new CountingRepository(session);
         var cache = new InMemoryPlatformCache();
         var collector = new CacheEvictionCollector(cache);
-        var read = new GetSessionQueryHandler(repo, cache);
+        var read = new GetSessionQueryHandler(repo, new StubRegistry(), cache);
         var makeTurn = new MakeTurnCommandHandler(repo, new StubRegistry(), collector);
 
         await read.Handle(new GetSessionQuery(session.Id, inviter), default);                   // caches
@@ -80,6 +80,8 @@ public sealed class GameSessionCacheTests
             GetByIdCalls++;
             return Task.FromResult(session.Id == id ? session : null);
         }
+
+        public Task<GameSession?> GetByIdWithJournalAsync(Guid id, CancellationToken ct = default) => GetByIdAsync(id, ct);
 
         public Task<List<GameSession>> GetByParticipantIdAsync(Guid playerId, CancellationToken ct = default)
             => Task.FromResult(new List<GameSession> { session });

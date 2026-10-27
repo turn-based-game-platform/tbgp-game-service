@@ -5,9 +5,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
-using Platform.Shared.Contracts.ChatService;
+using TurnBasedGame.Contracts.ChatService;
 using Platform.Shared.Infrastructure;
 using Platform.Shared.Kernel.Abstractions;
+using Platform.Shared.Web;
 using TurnBasedGame.GameService.Application.Consumers;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Games;
@@ -39,6 +40,7 @@ public sealed class InviteAcceptedConsumerTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<IConfiguration>(configuration);
+        services.AddPlatformJson();
         services.AddGameInfrastructure(configuration);
         services.AddScoped<ICurrentUserProvider, TestCurrentUserProvider>();
         services.AddMassTransitTestHarness(cfg => cfg.AddConsumer<InviteAcceptedConsumer>());
@@ -121,7 +123,36 @@ public sealed class InviteAcceptedConsumerTests
 
         session.Should().NotBeNull();
         session!.GameType.Should().Be(TicTacToeProcessor.GameTypeKey);
-        session.ConfigJson.Should().Contain("xPlayerId");
+        // The processor built the config from the proposal + seats: the inviter plays X.
+        session.ConfigJson.GetProperty("boardSize").GetInt32().Should().Be(3);
+        session.ConfigJson.GetProperty("xPlayerId").GetGuid().Should().Be(inviterId);
+        session.ConfigJson.GetProperty("oPlayerId").GetGuid().Should().Be(inviteeId);
+        session.Status.Should().Be(GameSessionStatus.InProgress);
+    }
+
+    [Test]
+    public async Task InviteAccepted_WithBattleship_ShouldCreateTheSessionInSetup()
+    {
+        var inviteId = Guid.CreateVersion7();
+
+        await _harness.Bus.Publish(new InviteAcceptedEvent
+        {
+            EventId = Guid.CreateVersion7(),
+            OccurredAtUtc = DateTime.UtcNow,
+            CorrelationId = Guid.CreateVersion7(),
+            InviteId = inviteId,
+            ConversationId = Guid.CreateVersion7(),
+            InviterId = Guid.CreateVersion7(),
+            InviteeId = Guid.CreateVersion7(),
+            ProposedConfig = """{"gameType":"battleship","boardSize":12}"""
+        });
+
+        var session = await WaitForSessionAsync(inviteId, TimeSpan.FromSeconds(10));
+
+        session.Should().NotBeNull();
+        session!.GameType.Should().Be(BattleshipProcessor.GameTypeKey);
+        session.Status.Should().Be(GameSessionStatus.Setup, "the players must place their fleets first");
+        session.ConfigJson.GetProperty("boardSize").GetInt32().Should().Be(12);
     }
 
     private async Task<GameSession?> WaitForSessionAsync(Guid inviteId, TimeSpan timeout)

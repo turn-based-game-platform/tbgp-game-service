@@ -7,6 +7,8 @@ using NUnit.Framework;
 using Platform.Shared.Caching;
 using Platform.Shared.Infrastructure;
 using Platform.Shared.Kernel.Abstractions;
+using Platform.Shared.Kernel.Primitives;
+using Platform.Shared.Web;
 using TurnBasedGame.GameService.Application.Commands.ForceFinish;
 using TurnBasedGame.GameService.Application.Commands.MakeTurn;
 using TurnBasedGame.GameService.Application.Commands.Rollback;
@@ -41,6 +43,7 @@ public sealed class PlayGameScenarioTests
             })
             .Build();
         services.AddSingleton<IConfiguration>(configuration);
+        services.AddPlatformJson();
         services.AddGameInfrastructure(configuration);
         services.AddPlatformRedis(configuration);
         services.AddScoped<ICurrentUserProvider, TestCurrentUserProvider>();
@@ -75,7 +78,7 @@ public sealed class PlayGameScenarioTests
         var inviteeId = Guid.CreateVersion7();
 
         // Create session (as InviteAcceptedConsumer would).
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", inviterId, inviteeId);
+        var session = GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviterId, inviteeId);
         await repo.AddAsync(session, CancellationToken.None);
         await db.SaveChangesAsync();
 
@@ -119,7 +122,7 @@ public sealed class PlayGameScenarioTests
         var inviterId = Guid.CreateVersion7();
         var inviteeId = Guid.CreateVersion7();
 
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", inviterId, inviteeId);
+        var session = GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviterId, inviteeId);
         await repo.AddAsync(session, CancellationToken.None);
         await db.SaveChangesAsync();
 
@@ -142,7 +145,7 @@ public sealed class PlayGameScenarioTests
         var inviteeId = Guid.CreateVersion7();
         var adminId = Guid.CreateVersion7();
 
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", inviterId, inviteeId);
+        var session = GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviterId, inviteeId);
         await repo.AddAsync(session, CancellationToken.None);
         await db.SaveChangesAsync();
 
@@ -159,37 +162,53 @@ public sealed class PlayGameScenarioTests
     }
 
     [Test]
-    public async Task Rollback_ShouldRestoreStep_AndReopenFinishedSession()
+    public async Task Rollback_InAFreshRequest_ShouldRestoreStepAndTurn_AndReopenFinishedSession()
     {
-        var scope = _provider.CreateScope();
-        var repo = scope.ServiceProvider.GetRequiredService<IGameSessionRepository>();
-        var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
-        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-
         var inviterId = Guid.CreateVersion7();
         var inviteeId = Guid.CreateVersion7();
+        Guid sessionId;
 
-        var session = GameSession.CreateFromInvite(Guid.CreateVersion7(), StubGameProcessor.GameTypeKey, "{}", inviterId, inviteeId);
-        await repo.AddAsync(session, CancellationToken.None);
-        await db.SaveChangesAsync();
+        // Each block is its own scope (= its own request / DbContext), exactly as in production: the
+        // rollback must load the journal from the database, not rely on an aggregate kept in memory.
+        using (var scope = _provider.CreateScope())
+        {
+            var repo = scope.ServiceProvider.GetRequiredService<IGameSessionRepository>();
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+            var session = GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviterId, inviteeId);
+            await repo.AddAsync(session, CancellationToken.None);
+            await db.SaveChangesAsync();
+            sessionId = session.Id;
+        }
 
-        // Play two turns, then finish.
-        await mediator.Send(new MakeTurnCommand(session.Id, inviterId, TurnAction.EndTurn));
-        await mediator.Send(new MakeTurnCommand(session.Id, inviteeId, TurnAction.EndTurn));
-        await mediator.Send(new MakeTurnCommand(session.Id, inviterId, TurnAction.Finish));
-        await db.SaveChangesAsync();
+        await SendInNewScope(new MakeTurnCommand(sessionId, inviterId, TurnAction.EndTurn)); // step 1 → invitee's turn
+        await SendInNewScope(new MakeTurnCommand(sessionId, inviteeId, TurnAction.EndTurn)); // step 2
+        await SendInNewScope(new MakeTurnCommand(sessionId, inviterId, TurnAction.Finish));  // step 3 — finished
 
-        // Roll back to step 1.
-        var rollback = await mediator.Send(new RollbackCommand(session.Id, 1));
+        var rollback = await SendInNewScope(new RollbackCommand(sessionId, 1));
         rollback.IsSuccess.Should().BeTrue();
 
-        var dto = await mediator.Send(new GetSessionQuery(session.Id, inviterId));
-        dto!.Status.Should().Be("InProgress", "rollback re-opens a finished session");
-        dto.CurrentStepNumber.Should().Be(1);
+        using (var scope = _provider.CreateScope())
+        {
+            var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
+            var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
 
-        // Journal entries beyond step 1 are superseded.
-        var turnHistory = await db.TurnHistory.Where(t => t.GameSessionId == session.Id).ToListAsync();
-        turnHistory.Where(t => t.StepNumber > 1).Should().OnlyContain(t => t.IsSuperseded);
+            var dto = await mediator.Send(new GetSessionQuery(sessionId, inviterId));
+            dto!.Status.Should().Be("InProgress", "rollback re-opens a finished session");
+            dto.CurrentStepNumber.Should().Be(1);
+            dto.CurrentTurnParticipantId.Should().Be(inviteeId, "after step 1 it was the invitee's turn");
+            dto.EndKind.Should().BeNull("the outcome of the re-opened game is cleared");
+
+            // Journal entries beyond step 1 are superseded — persisted, not just in memory.
+            var turnHistory = await db.TurnHistory.Where(t => t.GameSessionId == sessionId).ToListAsync();
+            turnHistory.Where(t => t.StepNumber > 1).Should().NotBeEmpty().And.OnlyContain(t => t.IsSuperseded);
+            turnHistory.Single(t => t.StepNumber == 1).IsSuperseded.Should().BeFalse();
+        }
+    }
+
+    private async Task<Result> SendInNewScope(IRequest<Result> command)
+    {
+        using var scope = _provider.CreateScope();
+        return await scope.ServiceProvider.GetRequiredService<IMediator>().Send(command);
     }
 }
 

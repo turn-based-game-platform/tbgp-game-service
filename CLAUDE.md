@@ -4,30 +4,32 @@
 .NET 10 microservice — Clean Architecture / DDD / CQRS. Turn-based game session orchestrator with a pluggable game-processor architecture.
 
 ## Domain Responsibility
-Owns the `GameSession` stateful process (Setup → InProgress → Finished/Aborted): participant registration, round-robin turn switching, turn/state history journals, rollback. No game rules in MVP — concrete games are pluggable processors.
+Owns the `GameSession` stateful process (Setup → InProgress → Finished): participant registration, processor-driven turn switching (the processor returns the next turn), turn/state history journals, rollback. The orchestrator knows **no** game rules; concrete games are pluggable processors. Four ship today: `stub` (default, EndTurn/Finish, no rules), `tictactoe` (move/win/draw), `battleship` (hidden state + setup phase, dynamic turn) and `reversi` (bracket-and-flip, auto-pass, disc majority). The server-authoritative redesign — per-player views (`GetPlayerView`), explicit `GameOutcome`, a generic Setup phase, typed per-game wire contracts crossing the processor boundary as structured JSON (`JsonElement`) both ways, and the realtime per-player push (start / turn / rollback via Notification) — **has shipped**. Processors take the platform JSON policy (`JsonSerializerOptions` from `AddPlatformJson`) by injection — never ad-hoc options; text exists only at the `jsonb` edge (EF converter). A rollback loads the turn journal (`GetByIdWithJournalAsync`) and restores the board + next mover recorded there. Next: the game catalog (`game-architecture.en.md` §10) and the in-chat lobby (`lobby-and-group-chat.en.md`). See `architecture-docs/projects/turn-based-game-platform/game-architecture.en.md`.
 
 ## Technology Stack
 - **Runtime:** .NET 10, C# 14
 - **ORM:** EF Core 10.0, Npgsql (PostgreSQL 16+), xmin concurrency
 - **Messaging:** MassTransit 8.3, RabbitMQ (Outbox via `MassTransit.EntityFrameworkCore`)
-- **CQRS:** MediatR 12.4 (commands/queries only, NOT notifications)
-- **Validation:** FluentValidation 11.11
+- **CQRS:** MediatR 12.4.1 (commands/queries only, NOT notifications)
+- **Validation:** FluentValidation 12.2
 - **Logging:** Serilog (structured, English-only messages)
 - **Testing:** NUnit 4, FluentAssertions 7, Testcontainers (PostgreSQL)
 
 ## Pluggable Game Architecture (core concept)
 
 - **Orchestrator** (`GameSession` aggregate) owns lifecycle, turn switching, history, rollback. It knows **nothing** about a specific game's rules.
-- **Game processor** (`IGameProcessor`) is a plugin that knows one game's rules. It is a pure function: `(GameState, TurnAction, playerId) → TurnResult`.
+- **Game processor** (`IGameProcessor`) is a plugin that knows one game's rules. Pure functions, structured JSON (`JsonElement`) in and out: `CreateConfig(proposal, participantIds) → config`, `ApplyTurn(GameState, TurnAction, playerId) → TurnResult`, `ApplySetup(GameState, setup, playerId) → SetupResult` (only when `RequiresSetup`), `GetPlayerView(GameState, targetPlayerId) → JsonElement`. Processors take the injected platform `JsonSerializerOptions` (the policy is required — resolving one fails fast without `AddPlatformJson`).
 - **`GameState`** carries `BoardState` (JSON blob) — the game-specific state (board, pieces, last move). Opaque to the orchestrator; interpreted only by the processor.
-- **`TurnResult`** returns `NewBoardState` (persisted back) + `NextTurnParticipantId` + `IsFinished` + `WinnerId?`.
+- **Wire contracts (per processor):** each game owns public DTO records (`Config`/`Setup`/`Move`/`View` in `<Game>Contracts.cs`) — the single source of truth for tests and the front-end `GameRenderer` (its one-to-one mirror). Processors (de)serialize through them with the injected platform JSON policy (camelCase, case-insensitive reads, nulls omitted, enums as strings). Shared primitive: `CellCoord(Row, Col)` (a 2D grid cell). The internal `BoardState` is **not** a contract and may differ from the view (hidden info). `GetPlayerView` is the anti-cheat boundary — the client only ever gets the view.
+- **`TurnResult`** returns `NewBoardState` (persisted back) + `NextTurnParticipantId` + `IsFinished` + a `GameOutcome?` (set on finish). The processor **authors the outcome** (win/draw/aborted + per-player `Standing`/`Rank`/`Score`); the orchestrator only persists it and raises the finished event.
 - **`GameType`** is an open string key (NOT an enum) so plugins self-register without touching the core.
 - **Registration:** add `services.AddSingleton<IGameProcessor, XxxProcessor>()` in `AddGameInfrastructure()`. `GameProcessorRegistry` auto-collects all processors by `GameType`.
 
 ### Adding a new game (checklist)
-1. Implement `IGameProcessor` with a unique `GameType` key.
-2. Register it: `services.AddSingleton<IGameProcessor, XxxProcessor>()`.
-3. Done — the orchestrator, commands and queries are untouched.
+1. Define its wire contract in `<Game>Contracts.cs` (`Config`/`Setup`/`Move`/`View` records; reuse `CellCoord` for 2D-grid games).
+2. Implement `IGameProcessor` with a unique `GameType` key, (de)serializing through those records.
+3. Register it: `services.AddSingleton<IGameProcessor, XxxProcessor>()`.
+4. Done — the orchestrator, commands and queries are untouched.
 
 ## Forbidden Patterns
 - **AutoMapper** — use explicit static `FromEntity()` factory methods
@@ -45,13 +47,14 @@ Owns the `GameSession` stateful process (Setup → InProgress → Finished/Abort
 ## Architectural Rules
 - **Clean Architecture layers:** Domain (no ext deps except Kernel) → Application (MediatR + FluentValidation) → Infrastructure (EF Core, repos, RabbitMQ/Outbox, processor registry) → Api (Minimal APIs, thin Program.cs)
 - **DDD Aggregates:** `GameSession` is the aggregate root; `SessionParticipant`, `TurnHistory`, `SessionStateHistory` are children. State changes only through explicit methods; no public setters.
-- **GameSession state machine:** `Setup → InProgress → Finished`. `Aborted` exists in the model but is unreachable in MVP. `force-finish` always → `Finished`.
+- **GameSession state machine:** `Setup → InProgress → Finished`. The lifecycle `Status` is always `Finished` when a game ends; **how** it ended is the `GameOutcome.EndKind` (`Decided`/`Draw`/`Aborted`) on the session (an aborted game = `Finished` + `EndKind=Aborted`). The legacy `Status.Aborted` enum value is now unused (the outcome kind supersedes it). The domain's `ForceFinish` accepts an explicit outcome (admin award/draw), defaulting to `Aborted`; the HTTP `force-finish` endpoint does not pass one yet (always `Aborted`).
 - **Rollback:** restore state from `targetStepNumber`, mark superseded entries `IsSuperseded = true`, append `RolledBackTo` annotation. Never delete journal entries.
 - **Namespaces = folder hierarchy:** `TurnBasedGame.GameService.Domain.Entities.GameSession`
 - **Primary constructors** everywhere possible
 - **UUIDv7 for all PKs:** `GuidV7.NewGuid()` from Kernel, never `Guid.NewGuid()`
 - **Persistence via `SaveChangesBehavior`:** `SaveChangesAsync()` is called exactly once, at the end of a command, by the platform `SaveChangesBehavior`. Handlers must NOT call `SaveChangesAsync()` themselves.
 - **Thin Program.cs:** config (connection string, RabbitMQ) is read inside `AddGameInfrastructure(IConfiguration)` / `AddGameMessaging(IConfiguration)`, not in Program.cs. Serilog bootstrap via `LoggingExtensions.ConfigurePlatformBootstrapLogger()` + `UsePlatformSerilog()`.
+- **Exception / error contract:** centralized `IExceptionHandler` (`Platform.Shared.Web`) maps `ValidationException`→400 and `DomainException`→HTTP status by its `DomainErrorKind` (`NotFound`→404, `Forbidden`→403, `Unauthorized`→401, `Validation`→422, `Conflict`→409), other→500 — all as RFC 7807 ProblemDetails with `errorCode`/`traceId`/`params`. Endpoints returning a `Result` use `result.ToProblem(http)` for the same envelope. Processor rule violations surface through the `GameSession` bridge as `Validation` (422); not-your-turn / wrong-lifecycle-state are `Conflict` (409); a non-participant is `Forbidden` (403).
 
 ## Naming Conventions
 - Solution: `GameService.sln`
@@ -64,7 +67,8 @@ Owns the `GameSession` stateful process (Setup → InProgress → Finished/Abort
 | Method | Route | Access |
 |---|---|---|
 | `GET` | `/sessions/mine` | Player |
-| `GET` | `/sessions/{id}` | Player (participant) |
+| `GET` | `/sessions/{id}` | Player (participant) — returns the caller's per-player view |
+| `POST` | `/sessions/{id}/setup` | Player (participant) — submit setup (games with `RequiresSetup`) |
 | `POST` | `/sessions/{id}/turns` | Player (participant, whose turn) |
 | `GET` | `/admin/sessions` | Admin (`platform.admin`) |
 | `GET` | `/admin/sessions/{id}/history` | Admin |
@@ -73,7 +77,11 @@ Owns the `GameSession` stateful process (Setup → InProgress → Finished/Abort
 
 ## RabbitMQ
 - **Consumes:** `chat-service.invite-accepted` → creates `GameSession` (no public create API).
-- **Produces:** `game-service.game-session-started`, `game-service.game-turn-made`, `game-service.game-session-finished`.
+- **Produces:** `game-service.game-session-started`, `game-service.game-turn-made`, `game-service.game-session-finished`, `game-service.game-session-rolled-back` (start / turn / rollback carry each participant's own view).
+
+## Commits & versioning
+- `type(scope): description`, single line, no body, no co-author. Scope = the area in this repo: `domain`, `application`, `infrastructure`, `api`, `messaging`, a game key (`tictactoe`, `battleship`, `reversi`), `deps`, `release`.
+- Own SemVer in `<VersionPrefix>` (`Directory.Build.props`) + `CHANGELOG.md` + git tag `vX.Y.Z` when a feature/fix lands; a dependency-only bump goes under `### Dependencies` without a version bump.
 
 ## Build & Test Commands
 ```bash

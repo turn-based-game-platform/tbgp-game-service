@@ -12,8 +12,24 @@ public sealed class GameSessionRepository(GameDbContext context) : IGameSessionR
             .Include(s => s.Participants)
             .FirstOrDefaultAsync(s => s.Id == id, ct);
 
+    public async Task<GameSession?> GetByIdWithJournalAsync(Guid id, CancellationToken ct = default)
+    {
+        var session = await GetByIdAsync(id, ct);
+        if (session is null)
+        {
+            return null;
+        }
+
+        // Tracked on purpose: a rollback marks entries superseded, and those updates must be saved.
+        var turns = await context.TurnHistory.Where(t => t.GameSessionId == id).ToListAsync(ct);
+        var states = await context.SessionStateHistory.Where(s => s.GameSessionId == id).ToListAsync(ct);
+        session.LoadJournal(turns, states);
+        return session;
+    }
+
     public async Task<List<GameSession>> GetByParticipantIdAsync(Guid playerId, CancellationToken ct = default)
         => await context.GameSessions
+            .AsNoTracking()
             .Include(s => s.Participants)
             .Where(s => s.Participants.Any(p => p.PlayerId == playerId))
             .OrderByDescending(s => s.CreatedAtUtc)
@@ -21,6 +37,7 @@ public sealed class GameSessionRepository(GameDbContext context) : IGameSessionR
 
     public async Task<List<GameSession>> GetActiveAsync(CancellationToken ct = default)
         => await context.GameSessions
+            .AsNoTracking()
             .Include(s => s.Participants)
             .Where(s => s.Status == GameSessionStatus.InProgress)
             .OrderByDescending(s => s.CreatedAtUtc)
@@ -37,12 +54,14 @@ public sealed class TurnHistoryRepository(GameDbContext context) : ITurnHistoryR
 {
     public async Task<List<TurnHistory>> GetBySessionIdAsync(Guid sessionId, CancellationToken ct = default)
         => await context.TurnHistory
+            .AsNoTracking()
             .Where(t => t.GameSessionId == sessionId)
             .OrderBy(t => t.StepNumber)
             .ToListAsync(ct);
 
     public async Task<List<SessionStateHistory>> GetStateHistoryBySessionIdAsync(Guid sessionId, CancellationToken ct = default)
         => await context.SessionStateHistory
+            .AsNoTracking()
             .Where(s => s.GameSessionId == sessionId)
             .OrderBy(s => s.StepNumber)
             .ToListAsync(ct);

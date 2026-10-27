@@ -12,7 +12,9 @@ Turn-based game session orchestrator for the Turn-Based Game Platform. Owns the 
 
 ## Architecture
 - **Orchestrator** (`GameSession`) — lifecycle, turn switching, history, rollback.
-- **Game processors** (`IGameProcessor`) — pluggable game rules. MVP ships `StubGameProcessor` (EndTurn / Finish, no rules).
+- **Game processors** (`IGameProcessor`) — pluggable game rules. Four ship today: `stub` (default, EndTurn / Finish, no rules), `tictactoe` (move / win / draw), `battleship` (hidden state + server-validated setup phase, dynamic turn) and `reversi` (bracket-and-flip, auto-pass, disc majority). The invite's `ProposedConfig.gameType` selects the game.
+- **Server-authoritative:** per-player views (`GetPlayerView` — hidden info stripped server-side), a generic `RequiresSetup`/`ApplySetup` setup phase, an explicit `GameOutcome` (Decided / Draw / Aborted + per-player Standing / Rank / Score), and typed per-game wire contracts (`Config` / `Setup` / `Move` / `View` + shared `CellCoord`). Config, setup, move, board and view cross every boundary as structured JSON (`JsonElement`) under the platform JSON policy. Errors follow the platform typed contract (RFC 7807 `ProblemDetails` with `errorCode` / `params` / `traceId`).
+- **Realtime per-player push:** the start, every turn and an admin rollback publish an event carrying each participant's own view; the Notification Service routes each view to that player.
 
 ## Build & Run
 ```bash
@@ -24,9 +26,10 @@ dotnet run --project src/GameService.Api
 ## Endpoints
 | Method | Route | Purpose |
 |---|---|---|
-| GET | /sessions/mine | My sessions |
-| GET | /sessions/{id} | Session details |
-| POST | /sessions/{id}/turns | Make a turn (`EndTurn` / `Finish`) |
+| GET | /sessions/mine | My sessions (each with my per-player view) |
+| GET | /sessions/{id} | Session details — my per-player view |
+| POST | /sessions/{id}/setup | Submit my setup (games with a setup phase): `{ "setup": { … } }` — a JSON object |
+| POST | /sessions/{id}/turns | Make a turn: `{ "action": "EndTurn"\|"Finish"\|"Move", "payload"?: { … } }` — the payload is a JSON object |
 | GET | /admin/sessions | All active sessions (admin) |
 | GET | /admin/sessions/{id}/history | Turn/state history (admin) |
 | POST | /admin/sessions/{id}/force-finish | Force-finish (admin) |

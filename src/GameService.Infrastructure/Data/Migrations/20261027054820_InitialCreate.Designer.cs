@@ -12,7 +12,7 @@ using TurnBasedGame.GameService.Infrastructure.Data;
 namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(GameDbContext))]
-    [Migration("20261020212254_InitialCreate")]
+    [Migration("20261027054820_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -200,15 +200,11 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
 
                     b.Property<string>("BoardState")
                         .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("jsonb")
-                        .HasDefaultValue("{}");
+                        .HasColumnType("jsonb");
 
                     b.Property<string>("ConfigJson")
                         .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("jsonb")
-                        .HasDefaultValue("{}");
+                        .HasColumnType("jsonb");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -222,6 +218,14 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
 
                     b.Property<Guid?>("CurrentTurnParticipantId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("EndKind")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("EndReason")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
 
                     b.Property<DateTime?>("FinishedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -239,6 +243,10 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("StartBoardState")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -250,9 +258,6 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
                     b.Property<string>("UpdatedBy")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
-
-                    b.Property<Guid?>("WinnerId")
-                        .HasColumnType("uuid");
 
                     b.Property<uint>("xmin")
                         .IsConcurrencyToken()
@@ -278,6 +283,18 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
 
                     b.Property<Guid>("PlayerId")
                         .HasColumnType("uuid");
+
+                    b.Property<int?>("Rank")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal?>("Score")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<string>("Standing")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<int>("TurnOrder")
                         .HasColumnType("integer");
@@ -358,11 +375,18 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<string>("BoardStateAfter")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
                     b.Property<Guid>("GameSessionId")
                         .HasColumnType("uuid");
 
                     b.Property<bool>("IsSuperseded")
                         .HasColumnType("boolean");
+
+                    b.Property<Guid?>("NextTurnParticipantId")
+                        .HasColumnType("uuid");
 
                     b.Property<DateTime>("OccurredAtUtc")
                         .HasColumnType("timestamp with time zone");

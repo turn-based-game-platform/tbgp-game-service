@@ -1,0 +1,35 @@
+namespace TurnBasedGame.GameService.Domain.Games;
+
+// Wire contract for the Battleship processor. Hidden-state game with a setup phase: the view is
+// per-player and the opponent's un-hit ships are never part of it (anti-cheat boundary).
+
+/// <summary>Creation config: board size (10..20).</summary>
+public sealed record BattleshipConfig(int BoardSize);
+
+/// <summary>Setup payload: the fleet; each ship is a straight, contiguous line of grid cells.</summary>
+public sealed record BattleshipSetup(IReadOnlyList<IReadOnlyList<CellCoord>> Ships);
+
+/// <summary>Move payload: the cell to shoot on the opponent's board.</summary>
+public sealed record BattleshipShot(int Row, int Col);
+
+/// <summary>
+/// Per-player view. <see cref="You"/> is my own board (my ships + shots I have received, fully
+/// visible). <see cref="Opponent"/> shows ONLY the shots I have fired at them (hit/miss); their
+/// un-hit ship cells are never present.
+/// </summary>
+public sealed record BattleshipView(
+    int Size,
+    bool SetupComplete,
+    BattleshipOwnBoard? You,
+    BattleshipOpponentBoard? Opponent);
+
+/// <summary>My own board: my fleet and the shots the opponent has fired at me.</summary>
+public sealed record BattleshipOwnBoard(
+    IReadOnlyList<IReadOnlyList<CellCoord>> Ships,
+    IReadOnlyList<CellCoord> ShotsReceived);
+
+/// <summary>The opponent's board as I may see it: only the shots I have fired, each with its result.</summary>
+public sealed record BattleshipOpponentBoard(IReadOnlyList<BattleshipShotResult> Shots);
+
+/// <summary>A shot I fired at the opponent and whether it hit.</summary>
+public sealed record BattleshipShotResult(int Row, int Col, bool Hit);

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Platform.Shared.Kernel.Abstractions;
 using Platform.Shared.Kernel.Domain;
 using Platform.Shared.Kernel.Primitives;
@@ -9,9 +10,11 @@ namespace TurnBasedGame.GameService.Domain.Entities;
 
 /// <summary>
 /// The turn-based orchestrator aggregate. Owns session lifecycle (Setup → InProgress →
-/// Finished/Aborted), round-robin turn switching, history journals and rollback.
+/// Finished), turn switching (as the processor decides), history journals and rollback.
 /// Concrete game rules are delegated to an <see cref="IGameProcessor"/> — the
-/// orchestrator knows nothing about a specific game's rules.
+/// orchestrator knows nothing about a specific game's rules. Board and config are structured
+/// JSON owned by the processor. Every change a player can see (start, turn, rollback) raises a
+/// domain event carrying each participant's own view — the realtime per-player push.
 /// </summary>
 public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditable
 {
@@ -25,11 +28,20 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     public GameSessionStatus Status { get; private set; } = GameSessionStatus.Setup;
     public Guid? CurrentTurnParticipantId { get; private set; }
     public int CurrentStepNumber { get; private set; }
-    public string BoardState { get; private set; } = "{}";
-    public string ConfigJson { get; private set; } = "{}";
+    public JsonElement BoardState { get; private set; } = EmptyJson.Object;
+    public JsonElement ConfigJson { get; private set; } = EmptyJson.Object;
+
+    /// <summary>The board as play began (after any setup) — what a rollback to step 0 restores.</summary>
+    public JsonElement StartBoardState { get; private set; } = EmptyJson.Object;
+
     public DateTime CreatedAtUtc { get; private set; }
     public DateTime? FinishedAtUtc { get; private set; }
-    public Guid? WinnerId { get; private set; }
+
+    /// <summary>How the game ended (set on finish). Null while not finished.</summary>
+    public GameEndKind? EndKind { get; private set; }
+
+    /// <summary>Open, game- or platform-specific reason code for the ending (display/history). Null otherwise.</summary>
+    public string? EndReason { get; private set; }
 
     // IAuditable
     DateTime IAuditable.CreatedAtUtc { get => CreatedAtUtc; set => CreatedAtUtc = value; }
@@ -43,7 +55,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
 
     private GameSession() { }
 
-    private GameSession(Guid id, GameSessionOriginType originType, Guid originId, string gameType, string configJson) : base(id)
+    private GameSession(Guid id, GameSessionOriginType originType, Guid originId, string gameType, JsonElement configJson) : base(id)
     {
         OriginType = originType;
         OriginId = originId;
@@ -53,20 +65,29 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     }
 
     /// <summary>
-    /// Creates a session from an accepted invite. Participants are registered and the
-    /// session immediately starts (Setup → InProgress) since both players are known.
+    /// Creates a session from an accepted invite: seats the inviter first and the invitee second, and
+    /// lets the game's <paramref name="processor"/> build the creation config from the initiator's
+    /// <paramref name="proposedConfig"/> and those seats. The game type and whether a setup phase is
+    /// needed come from the processor itself, so they can never disagree with it. Games with a setup
+    /// phase stay in Setup until all players submit a valid setup; others start immediately.
     /// </summary>
     public static GameSession CreateFromInvite(
+        IGameProcessor processor,
         Guid inviteId,
-        string gameType,
-        string configJson,
+        JsonElement proposedConfig,
         Guid inviterId,
         Guid inviteeId)
     {
-        var session = new GameSession(GuidV7.NewGuid(), GameSessionOriginType.Invite, inviteId, gameType, configJson);
+        var config = processor.CreateConfig(proposedConfig, [inviterId, inviteeId]);
+        var session = new GameSession(GuidV7.NewGuid(), GameSessionOriginType.Invite, inviteId, processor.GameType, config);
         session.AddParticipant(inviterId, 0);
         session.AddParticipant(inviteeId, 1);
-        session.Start();
+
+        if (!processor.RequiresSetup)
+        {
+            session.Start(processor);
+        }
+
         return session;
     }
 
@@ -75,23 +96,25 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
         _participants.Add(GameSessionPlayer.Create(Id, playerId, turnOrder));
     }
 
-    private void Start()
+    private void Start(IGameProcessor processor)
     {
         var from = Status;
         Status = GameSessionStatus.InProgress;
-        CurrentTurnParticipantId = _participants.OrderBy(p => p.TurnOrder).First().PlayerId;
+        CurrentTurnParticipantId = FirstInTurnOrder();
+        StartBoardState = BoardState;
         _stateHistory.Add(SessionStateHistory.Record(
             Id, CurrentStepNumber, from, Status, SessionTransitionType.Normal, null));
 
         AddDomainEvent(new GameSessionStartedDomainEvent(
-            Id, OriginType.ToString(), OriginId,
+            Id, GameType, OriginType.ToString(), OriginId,
             _participants.Select(p => p.PlayerId).ToList(),
-            CurrentTurnParticipantId!.Value));
+            CurrentTurnParticipantId.Value,
+            ViewsFor(processor, CurrentTurnParticipantId.Value)));
     }
 
     /// <summary>
     /// Applies a turn action. Delegates rule evaluation to the game processor, then
-    /// advances the session: switches turn (round-robin) or finishes.
+    /// advances the session: switches turn (as the processor decides) or finishes.
     /// </summary>
     public Result MakeTurn(IGameProcessor processor, Guid playerId, TurnAction action)
     {
@@ -105,27 +128,24 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
             return DomainErrors.GameSession.NotYourTurn(Id, playerId);
         }
 
-        var state = new GameState(
-            Id, GameType, _participants.Select(p => p.PlayerId).ToList(),
-            playerId, CurrentStepNumber, BoardState, ConfigJson);
-
         TurnResult result;
         try
         {
-            result = processor.ApplyTurn(state, action, playerId);
+            result = processor.ApplyTurn(BuildState(playerId), action, playerId);
         }
         catch (DomainException ex)
         {
-            return Result.Failure(new Error(ex.ErrorCode, ex.Message));
+            // A processor rejects a well-formed but illegal move → Validation (422). Carry the
+            // processor's code + parameters through so the frontend can localize with specifics.
+            return Result.Failure(new Error(ex.ErrorCode, ex.Message, ex.Parameters, DomainErrorKind.Validation));
         }
 
         CurrentStepNumber += 1;
         BoardState = result.NewBoardState;
-        _turnHistory.Add(Entities.TurnHistory.Record(Id, CurrentStepNumber, playerId, action));
 
         if (result.IsFinished)
         {
-            WinnerId = result.WinnerId;
+            ApplyOutcome(result.Outcome ?? GameOutcome.Aborted(_participants.Select(p => p.PlayerId)));
             FinishInternal(playerId, SessionTransitionType.Normal);
         }
         else
@@ -133,44 +153,105 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
             CurrentTurnParticipantId = result.NextTurnParticipantId;
         }
 
+        // Journal the turn with the board it produced and whose turn came next, so a rollback to this
+        // step restores the game exactly as it stood right after it.
+        _turnHistory.Add(Entities.TurnHistory.Record(
+            Id, CurrentStepNumber, playerId, action, BoardState,
+            result.IsFinished ? null : result.NextTurnParticipantId));
+
+        // Realtime per-player push: each participant's own view of the resulting state (hidden info
+        // stripped by the processor). Notification routes each one to its player.
+        var nextTurn = CurrentTurnParticipantId ?? playerId;
         AddDomainEvent(new GameTurnMadeDomainEvent(
-            Id, CurrentStepNumber, playerId, action.Type,
-            CurrentTurnParticipantId ?? playerId));
+            Id, GameType, CurrentStepNumber, playerId, action.Type, nextTurn, ViewsFor(processor, nextTurn)));
 
         return Result.Success();
     }
 
-    /// <summary>Admin force-finish. Always leads to Finished, never Aborted.</summary>
-    public Result ForceFinish(Guid adminId)
+    /// <summary>
+    /// Submits one player's setup during the Setup phase. Delegates validation to the game processor;
+    /// when the processor reports all setups complete, the game starts (Setup → InProgress). Valid only
+    /// while the session is in Setup.
+    /// </summary>
+    public Result SubmitSetup(IGameProcessor processor, Guid playerId, JsonElement setup)
+    {
+        if (Status != GameSessionStatus.Setup)
+        {
+            return DomainErrors.GameSession.NotInSetup(Id);
+        }
+
+        if (!HasParticipant(playerId))
+        {
+            return DomainErrors.GameSession.NotParticipant(Id, playerId);
+        }
+
+        SetupResult result;
+        try
+        {
+            result = processor.ApplySetup(BuildState(playerId), setup, playerId);
+        }
+        catch (DomainException ex)
+        {
+            // A processor rejects an invalid setup → Validation (422). Carry the processor's code +
+            // parameters through so the frontend can localize with specifics.
+            return Result.Failure(new Error(ex.ErrorCode, ex.Message, ex.Parameters, DomainErrorKind.Validation));
+        }
+
+        BoardState = result.NewBoardState;
+        if (result.AllReady)
+        {
+            Start(processor);
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Admin force-finish. The admin may supply an explicit <paramref name="outcome"/> (award a win,
+    /// declare a draw); when omitted the game is recorded as <see cref="GameEndKind.Aborted"/> (no
+    /// result). The session always ends in status <c>Finished</c>; how it ended lives in the outcome.
+    /// </summary>
+    public Result ForceFinish(Guid adminId, GameOutcome? outcome = null)
     {
         if (Status != GameSessionStatus.InProgress)
         {
             return DomainErrors.GameSession.NotInProgress(Id);
         }
 
+        ApplyOutcome(outcome ?? GameOutcome.Aborted(_participants.Select(p => p.PlayerId), "AdminForceFinish"));
         FinishInternal(adminId, SessionTransitionType.ForceFinished);
         return Result.Success();
     }
 
     /// <summary>
-    /// Rolls the session back to a target step: restores status/turn/step from the
-    /// journal, marks superseded entries, and appends a RolledBackTo annotation.
+    /// Rolls the session back to a target step: restores the board and whose turn it is as they stood
+    /// right after that step (step 0 = the position play began from), marks the later journal entries
+    /// superseded, re-opens a finished game (clearing its outcome) and appends a RolledBackTo
+    /// annotation. Needs the journal loaded (<see cref="LoadJournal"/>). Raises the per-player push.
     /// </summary>
-    public Result RollbackTo(int targetStepNumber)
+    public Result RollbackTo(IGameProcessor processor, int targetStepNumber)
     {
         if (targetStepNumber < 0 || targetStepNumber >= CurrentStepNumber)
         {
             return DomainErrors.GameSession.InvalidTargetStep(Id, targetStepNumber);
         }
 
-        // Restore the turn participant recorded at the target step.
-        var targetTurn = _turnHistory
-            .Where(t => t.StepNumber == targetStepNumber)
+        var target = _turnHistory
+            .Where(t => t.StepNumber == targetStepNumber && !t.IsSuperseded)
             .OrderBy(t => t.OccurredAtUtc)
             .LastOrDefault();
 
+        if (targetStepNumber > 0 && target is null)
+        {
+            // The journal is the only record of a past board; rolling back without it would corrupt the game.
+            throw new InvalidOperationException(
+                $"Rollback of session {Id} needs its turn journal loaded (step {targetStepNumber} not found).");
+        }
+
+        var from = Status;
         CurrentStepNumber = targetStepNumber;
-        CurrentTurnParticipantId = targetTurn?.ActedByParticipantId ?? _participants.OrderBy(p => p.TurnOrder).First().PlayerId;
+        BoardState = target?.BoardStateAfter ?? StartBoardState;
+        CurrentTurnParticipantId = target?.NextTurnParticipantId ?? FirstInTurnOrder();
 
         // Mark all journal entries beyond the target step as superseded.
         foreach (var t in _turnHistory.Where(t => t.StepNumber > targetStepNumber))
@@ -183,17 +264,52 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
             s.MarkSuperseded();
         }
 
-        // Re-open a finished session so play can continue from the target step.
+        // Re-open a finished session so play can continue from the target step; its outcome no longer holds.
         if (Status == GameSessionStatus.Finished)
         {
             Status = GameSessionStatus.InProgress;
             FinishedAtUtc = null;
+            EndKind = null;
+            EndReason = null;
+            foreach (var participant in _participants)
+            {
+                participant.ClearResult();
+            }
         }
 
         _stateHistory.Add(SessionStateHistory.Record(
-            Id, CurrentStepNumber, Status, Status, SessionTransitionType.RolledBackTo, null));
+            Id, CurrentStepNumber, from, Status, SessionTransitionType.RolledBackTo, null));
+
+        AddDomainEvent(new GameSessionRolledBackDomainEvent(
+            Id, GameType, CurrentStepNumber, CurrentTurnParticipantId.Value,
+            ViewsFor(processor, CurrentTurnParticipantId.Value)));
 
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Hydrates the append-only journals, which are mapped apart from the aggregate (new entries are
+    /// written by the state-history writer). Called by the repository only for journal-dependent
+    /// operations (<see cref="RollbackTo"/>), right after loading.
+    /// </summary>
+    public void LoadJournal(IEnumerable<TurnHistory> turns, IEnumerable<SessionStateHistory> states)
+    {
+        _turnHistory.Clear();
+        _turnHistory.AddRange(turns);
+        _stateHistory.Clear();
+        _stateHistory.AddRange(states);
+    }
+
+    /// <summary>Records the game outcome: session-level kind/reason + each participant's result slice.</summary>
+    private void ApplyOutcome(GameOutcome outcome)
+    {
+        EndKind = outcome.Kind;
+        EndReason = outcome.Reason;
+        foreach (var r in outcome.Results)
+        {
+            var participant = _participants.FirstOrDefault(p => p.PlayerId == r.PlayerId);
+            participant?.ApplyResult(r.Standing, r.Rank, r.Score);
+        }
     }
 
     private void FinishInternal(Guid triggeredBy, SessionTransitionType transitionType)
@@ -205,8 +321,24 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
             Id, CurrentStepNumber, from, Status, transitionType, triggeredBy));
 
         AddDomainEvent(new GameSessionFinishedDomainEvent(
-            Id, Status.ToString(), _participants.Select(p => p.PlayerId).ToList()));
+            Id,
+            EndKind ?? GameEndKind.Aborted,
+            EndReason,
+            _participants.Select(p => new ParticipantResult(p.PlayerId, p.Standing, p.Rank, p.Score)).ToList()));
     }
+
+    /// <summary>Builds the state snapshot handed to the processor.</summary>
+    private GameState BuildState(Guid currentTurn)
+        => new(Id, GameType, _participants.Select(p => p.PlayerId).ToList(), currentTurn, CurrentStepNumber, BoardState, ConfigJson);
+
+    /// <summary>Each participant's own view of the current state — the anti-cheat projection pushed to them.</summary>
+    private List<ParticipantView> ViewsFor(IGameProcessor processor, Guid currentTurn)
+    {
+        var state = BuildState(currentTurn);
+        return _participants.Select(p => new ParticipantView(p.PlayerId, processor.GetPlayerView(state, p.PlayerId))).ToList();
+    }
+
+    private Guid FirstInTurnOrder() => _participants.OrderBy(p => p.TurnOrder).First().PlayerId;
 
     public bool HasParticipant(Guid playerId) => _participants.Any(p => p.PlayerId == playerId);
 }

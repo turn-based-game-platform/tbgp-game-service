@@ -1,14 +1,16 @@
+using System.Text.Json;
+
 namespace TurnBasedGame.GameService.Domain.Entities;
 
 /// <summary>
-/// A turn action with an optional JSON payload. The type is an open string so game
-/// processors can define their own actions (EndTurn, Finish, Move, ...) without
-/// touching the core. Payload is JSON (e.g. {"row":1,"col":2} for a move).
+/// A turn action with an optional payload. The type is an open string so game processors can define
+/// their own actions (EndTurn, Finish, Move, ...) without touching the core. The payload is the game's
+/// move contract as structured JSON (e.g. <c>{"row":1,"col":2}</c>); absent for EndTurn / Finish.
 /// </summary>
-public sealed record TurnAction(string Type, string? Payload = null)
+public sealed record TurnAction(string Type, JsonElement? Payload = null)
 {
     public static readonly TurnAction EndTurn = new("EndTurn");
     public static readonly TurnAction Finish = new("Finish");
 
-    public static TurnAction Move(string payload) => new("Move", payload);
+    public static TurnAction Move(JsonElement? payload) => new("Move", payload);
 }
