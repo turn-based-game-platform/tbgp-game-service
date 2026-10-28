@@ -9,16 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **An admin outcome must name each participant exactly once.** `GameSession.ForceFinish` with an explicit outcome (an award or a draw) rejects one that misses, repeats or adds a player — `GameSession.InvalidOutcome` (422) — instead of silently ignoring a stranger. The admin endpoint does not pass an outcome yet (it still ends a game as aborted).
+- **An admin ends a game with a verdict.** `POST /admin/sessions/{id}/force-finish` takes an optional body `{ endKind, winnerId }`: no body (or `Aborted`) ends the game without a result as before, `Draw` ends it equal (everyone `Drew`, reason `AdminDraw`), `Decided` awards the win to `winnerId` (the others `Lost`, reason `AdminAward`). An inconsistent verdict is a 400 on `winnerId` (a decided game without a winner, a winner on a draw or an abort), an unknown `endKind` a 400 on `endKind`.
+- **An admin outcome must name each participant exactly once.** `GameSession.ForceFinish` with an explicit outcome rejects one that misses, repeats or adds a player — `GameSession.InvalidOutcome` (422), so awarding the win to someone not seated is refused instead of silently ignored.
 
 ### Changed
 
 - **Explicit nulls on every channel** (`Platform.Shared.*` **1.10.0**): HTTP responses, bus messages, the session cache and the per-player views write a null property as `"field": null` instead of omitting it. Readers are unaffected.
-- **Platform 1.11.0 behaviour already in effect:** errors use the new list shape `{ field, code, message, params }` (breaking for a client that parsed the old `errors` dictionary) and a request that cannot be bound is a 400 naming the field. The invite consumer retries a transient failure (the platform default ladder until this service configures `Messaging:Retry`) and consumes through the transactional inbox/outbox: `GameSessionStarted` leaves only when the new session commits (it used to reach the broker before the commit), and a redelivered `InviteAccepted` (same message id) is consumed once.
+- **One error contract for the frontend** (`Platform.Shared.*` **1.11.0**): a validation error is a list of `{ field, code, message, params }` under the request's own field names — **breaking for a client that parsed the old `errors` dictionary**. A request that cannot be bound is a 400 naming the field, and every error status answers with a problem body carrying `errorCode` + `traceId`, including 401, 403 and an unknown route.
+- **The platform request pipeline:** request validation runs in the shared `ValidationBehavior` (the local copy is gone), and the error middleware runs first, so a failure in authentication answers with a problem body, not an empty 500.
+- **The turn action is typed:** `action` in `POST /sessions/{id}/turns` is an enum (`EndTurn`, `Finish`, `Move`), so the contract and the OpenAPI schema name its values. An unknown name is a 400 on `action` from the binder (it was a hand-built 400 in the old error shape); a number the enum does not define is a 400 `Validation.Enum` on `action`.
+- **Consumer retries, configured** (`Messaging:Retry`: 1 s, 5 s, 15 s): the invite consumer retries a transient failure and consumes through the transactional inbox/outbox, so `GameSessionStarted` leaves only when the new session commits (it used to reach the broker before the commit).
+
+### Fixed
+
+- **One accepted invite could create two games.** A redelivered or re-published `InviteAccepted` created a second session for the same invite. The consumer now skips an invite that already has a session, and a unique index on the session's origin (`OriginType`, `OriginId`) refuses the second insert when two deliveries race. `InitialCreate` was regenerated (pre-release), so a local dev database must be reset once (`reset-dev-db.ps1 -Database game_service`).
+- **A crash at startup exited with code 0:** the startup failure was logged and swallowed, so an orchestrator saw a clean exit and would not restart the service. The failure is now rethrown and the process exits with an error.
 
 ### Dependencies
 
-- Bumped `Platform.Shared.*` to **1.10.0**, then **1.11.0**.
+- Bumped `Platform.Shared.*` to **1.10.0**, then **1.11.0**; the integration tests use the new `Platform.Shared.Testing` (quiet test host).
 
 ## [0.3.0] - 2026-10-27
 
