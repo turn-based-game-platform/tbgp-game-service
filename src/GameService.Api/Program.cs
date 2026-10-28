@@ -69,6 +69,10 @@ try
 catch (Exception ex)
 {
     Log.Fatal(ex, "Application terminated unexpectedly");
+
+    // Rethrow so the process exits with a failure code: swallowed, a crash at startup would look like a
+    // clean exit, and the orchestrator would not restart the service.
+    throw;
 }
 finally
 {
