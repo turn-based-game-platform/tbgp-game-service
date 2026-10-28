@@ -1,4 +1,7 @@
 using System.Text.Json;
+using FluentValidation;
+using FluentValidation.Results;
+using FluentValidation.Validators;
 using MediatR;
 using Platform.Shared.Kernel.Primitives;
 using Platform.Shared.Security;
@@ -76,22 +79,21 @@ public static class GameEndpoints
             return Results.Unauthorized();
         }
 
+        // An unknown action name never gets here: the typed field fails binding (400 naming "action"). A bare
+        // number the enum does not define still binds, so it is refused the same way the validators refuse one.
         var action = request.Action switch
         {
-            "EndTurn" => TurnAction.EndTurn,
-            "Finish" => TurnAction.Finish,
-            "Move" => TurnAction.Move(request.Payload),
-            _ => null
+            TurnActionKind.EndTurn => TurnAction.EndTurn,
+            TurnActionKind.Finish => TurnAction.Finish,
+            TurnActionKind.Move => TurnAction.Move(request.Payload),
+            _ => throw new ValidationException(
+            [
+                new ValidationFailure("action", "Action must be EndTurn, Finish or Move.")
+                {
+                    ErrorCode = nameof(EnumValidator<object, object>)
+                }
+            ])
         };
-
-        if (action is null)
-        {
-            // An unknown action value is a malformed request field (400), not a domain-rule violation.
-            // ProblemDetails shape (errors + errorCode) keeps it consistent with the other error paths.
-            return Results.ValidationProblem(
-                new Dictionary<string, string[]> { ["action"] = ["Action must be 'EndTurn', 'Finish' or 'Move'."] },
-                extensions: new Dictionary<string, object?> { ["errorCode"] = "General.Validation" });
-        }
 
         var result = await mediator.Send(new MakeTurnCommand(id, userId, action), ct);
         return result.ToProblem(http);
@@ -128,7 +130,15 @@ public static class GameEndpoints
 }
 
 /// <summary>A turn: <c>Action</c> is EndTurn / Finish / Move; <c>Payload</c> is the game's move contract as a JSON object.</summary>
-public sealed record MakeTurnRequest(string Action, JsonElement? Payload = null);
+public sealed record MakeTurnRequest(TurnActionKind Action, JsonElement? Payload = null);
+
+/// <summary>What a turn does — typed, so the contract (and the OpenAPI schema the frontend is generated from) names the values.</summary>
+public enum TurnActionKind
+{
+    EndTurn,
+    Finish,
+    Move
+}
 
 /// <summary>A setup submission: <c>Setup</c> is the game's setup contract (e.g. the Battleship fleet) as a JSON object.</summary>
 public sealed record SubmitSetupRequest(JsonElement? Setup);
