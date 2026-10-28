@@ -24,6 +24,7 @@
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="Testcontainers.Redis" />
     <PackageReference Include="Platform.Shared.Caching" />
+    <PackageReference Include="Platform.Shared.Testing" />
     <PackageReference Include="MassTransit.TestFramework" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="MediatR" />
