@@ -1,5 +1,4 @@
 using FluentValidation;
-using MediatR;
 using Platform.Shared.Caching;
 using Platform.Shared.Infrastructure;
 using Platform.Shared.Infrastructure.Persistence;
@@ -8,7 +7,6 @@ using Platform.Shared.Web;
 using Serilog;
 using TurnBasedGame.GameService.Api.Endpoints;
 using TurnBasedGame.GameService.Application.Commands.MakeTurn;
-using TurnBasedGame.GameService.Application.Validation;
 using TurnBasedGame.GameService.Infrastructure;
 using TurnBasedGame.GameService.Infrastructure.Data;
 
@@ -40,14 +38,18 @@ try
 
     builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(MakeTurnCommand).Assembly));
     builder.Services.AddValidatorsFromAssembly(typeof(MakeTurnCommand).Assembly);
+    // The platform pipeline: Logging → Validation (the validators above) → CacheInvalidation → SaveChanges.
     builder.Services.AddPlatformBehaviors(withCacheInvalidation: true);
-    builder.Services.AddTransient(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
 
     builder.Services.AddPlatformWeb();
 
     var app = builder.Build();
 
     app.UsePlatformRequestLogging();
+
+    // The error middleware first, so a failure anywhere below (authentication, an endpoint) and every
+    // bodyless error status answer with the platform problem body.
+    app.UsePlatformWeb();
 
     if (app.Environment.IsDevelopment())
     {
@@ -58,7 +60,6 @@ try
     app.UseAuthorization();
     app.MapGameEndpoints();
     app.MapPlatformVersion("game-service");
-    app.UsePlatformWeb();
 
     // Apply EF Core migrations with a PostgreSQL advisory lock (blueprint §8.5).
     app.ApplyMigrations<GameDbContext>();
