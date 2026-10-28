@@ -12,7 +12,7 @@ using TurnBasedGame.GameService.Infrastructure.Data;
 namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(GameDbContext))]
-    [Migration("20261027054820_InitialCreate")]
+    [Migration("20261028051822_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -268,6 +268,9 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("OriginType", "OriginId")
+                        .IsUnique();
 
                     b.ToTable("game_sessions", (string)null);
                 });

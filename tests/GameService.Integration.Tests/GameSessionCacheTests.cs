@@ -89,6 +89,9 @@ public sealed class GameSessionCacheTests
         public Task<List<GameSession>> GetActiveAsync(CancellationToken ct = default)
             => Task.FromResult(new List<GameSession> { session });
 
+        public Task<bool> ExistsForOriginAsync(GameSessionOriginType originType, Guid originId, CancellationToken ct = default)
+            => Task.FromResult(session.OriginType == originType && session.OriginId == originId);
+
         public Task AddAsync(GameSession toAdd, CancellationToken ct = default) => Task.CompletedTask;
 
         public Task SaveChangesAsync(CancellationToken ct = default) => Task.CompletedTask;

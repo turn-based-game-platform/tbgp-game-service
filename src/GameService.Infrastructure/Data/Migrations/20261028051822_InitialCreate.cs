@@ -200,6 +200,12 @@ public partial class InitialCreate : Migration
             column: "PlayerId");
 
         migrationBuilder.CreateIndex(
+            name: "IX_game_sessions_OriginType_OriginId",
+            table: "game_sessions",
+            columns: new[] { "OriginType", "OriginId" },
+            unique: true);
+
+        migrationBuilder.CreateIndex(
             name: "IX_game_sessions_Status",
             table: "game_sessions",
             column: "Status");

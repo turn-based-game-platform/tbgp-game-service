@@ -266,6 +266,9 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
 
                     b.HasIndex("Status");
 
+                    b.HasIndex("OriginType", "OriginId")
+                        .IsUnique();
+
                     b.ToTable("game_sessions", (string)null);
                 });
 

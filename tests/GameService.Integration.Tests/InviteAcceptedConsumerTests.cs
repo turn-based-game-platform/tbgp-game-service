@@ -8,6 +8,7 @@ using NUnit.Framework;
 using TurnBasedGame.Contracts.ChatService;
 using Platform.Shared.Infrastructure;
 using Platform.Shared.Kernel.Abstractions;
+using Platform.Shared.Testing;
 using Platform.Shared.Web;
 using TurnBasedGame.GameService.Application.Consumers;
 using TurnBasedGame.GameService.Domain.Entities;
@@ -153,6 +154,37 @@ public sealed class InviteAcceptedConsumerTests
         session!.GameType.Should().Be(BattleshipProcessor.GameTypeKey);
         session.Status.Should().Be(GameSessionStatus.Setup, "the players must place their fleets first");
         session.ConfigJson.GetProperty("boardSize").GetInt32().Should().Be(12);
+    }
+
+    [Test]
+    public async Task TheSameAcceptedInviteTwice_ShouldCreateOneSession()
+    {
+        TestLog.Arrange("one accepted invite, published twice as two distinct events (as a re-published event would be)");
+        var inviteId = Guid.CreateVersion7();
+        InviteAcceptedEvent Acceptance() => new()
+        {
+            EventId = Guid.CreateVersion7(),
+            OccurredAtUtc = DateTime.UtcNow,
+            CorrelationId = Guid.CreateVersion7(),
+            InviteId = inviteId,
+            ConversationId = Guid.CreateVersion7(),
+            InviterId = Guid.CreateVersion7(),
+            InviteeId = Guid.CreateVersion7(),
+            ProposedConfig = "{}"
+        };
+
+        TestLog.Act("deliver both");
+        await _harness.Bus.Publish(Acceptance());
+        (await WaitForSessionAsync(inviteId, TimeSpan.FromSeconds(10))).Should().NotBeNull();
+        var second = Acceptance();
+        await _harness.Bus.Publish(second);
+        (await _harness.Consumed.Any<InviteAcceptedEvent>(c => c.Context.Message.EventId == second.EventId))
+            .Should().BeTrue("the second delivery was consumed, not dropped");
+
+        TestLog.Assert("one session exists for the invite");
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        (await db.GameSessions.CountAsync(s => s.OriginId == inviteId)).Should().Be(1, "the invite is the business key of the session");
     }
 
     private async Task<GameSession?> WaitForSessionAsync(Guid inviteId, TimeSpan timeout)

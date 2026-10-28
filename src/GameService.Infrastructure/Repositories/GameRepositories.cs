@@ -43,6 +43,9 @@ public sealed class GameSessionRepository(GameDbContext context) : IGameSessionR
             .OrderByDescending(s => s.CreatedAtUtc)
             .ToListAsync(ct);
 
+    public async Task<bool> ExistsForOriginAsync(GameSessionOriginType originType, Guid originId, CancellationToken ct = default)
+        => await context.GameSessions.AnyAsync(s => s.OriginType == originType && s.OriginId == originId, ct);
+
     public async Task AddAsync(GameSession session, CancellationToken ct = default)
         => await context.GameSessions.AddAsync(session, ct);
 

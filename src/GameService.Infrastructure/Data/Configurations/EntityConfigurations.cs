@@ -31,6 +31,10 @@ public sealed class GameSessionConfiguration : IEntityTypeConfiguration<GameSess
         builder.Property(x => x.UpdatedAtUtc).IsRequired();
         builder.Property(x => x.UpdatedBy).HasMaxLength(100);
         builder.HasIndex(x => x.Status);
+
+        // One session per origin (one per accepted invite): the business key behind an idempotent consumer.
+        // The consumer checks it first; this index refuses the second insert when two deliveries race.
+        builder.HasIndex(x => new { x.OriginType, x.OriginId }).IsUnique();
         builder.HasMany(x => x.Participants).WithOne().HasForeignKey("game_session_id").OnDelete(DeleteBehavior.Cascade);
         builder.Ignore(x => x.TurnHistory);
         builder.Ignore(x => x.StateHistory);

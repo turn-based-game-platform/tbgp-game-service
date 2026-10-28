@@ -13,6 +13,12 @@ public interface IGameSessionRepository
     Task<GameSession?> GetByIdWithJournalAsync(Guid id, CancellationToken ct = default);
     Task<List<GameSession>> GetByParticipantIdAsync(Guid playerId, CancellationToken ct = default);
     Task<List<GameSession>> GetActiveAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Whether a session was already created from this origin (e.g. this accepted invite) — the business key
+    /// that makes creating one idempotent under at-least-once delivery.
+    /// </summary>
+    Task<bool> ExistsForOriginAsync(GameSessionOriginType originType, Guid originId, CancellationToken ct = default);
     Task AddAsync(GameSession session, CancellationToken ct = default);
     Task SaveChangesAsync(CancellationToken ct = default);
 }
