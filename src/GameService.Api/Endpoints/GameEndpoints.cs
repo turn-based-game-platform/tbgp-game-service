@@ -16,6 +16,7 @@ using TurnBasedGame.GameService.Application.Queries.GetMySessions;
 using TurnBasedGame.GameService.Application.Queries.GetSession;
 using TurnBasedGame.GameService.Application.Queries.GetSessionHistory;
 using TurnBasedGame.GameService.Domain.Entities;
+using TurnBasedGame.GameService.Domain.Games;
 
 namespace TurnBasedGame.GameService.Api.Endpoints;
 
@@ -111,14 +112,17 @@ public static class GameEndpoints
         return Results.Ok(new { turns, states });
     }
 
-    private static async Task<IResult> ForceFinish(Guid id, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
+    private static async Task<IResult> ForceFinish(
+        Guid id, ForceFinishRequest? request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
         if (!Guid.TryParse(userContext.UserId, out var adminId))
         {
             return Results.Unauthorized();
         }
 
-        var result = await mediator.Send(new ForceFinishCommand(id, adminId), ct);
+        // No body ends the game without a result (aborted); a body carries the admin's verdict.
+        var cmd = new ForceFinishCommand(id, adminId, request?.EndKind ?? GameEndKind.Aborted, request?.WinnerId);
+        var result = await mediator.Send(cmd, ct);
         return result.ToProblem(http);
     }
 
@@ -143,3 +147,9 @@ public enum TurnActionKind
 /// <summary>A setup submission: <c>Setup</c> is the game's setup contract (e.g. the Battleship fleet) as a JSON object.</summary>
 public sealed record SubmitSetupRequest(JsonElement? Setup);
 public sealed record RollbackRequest(int TargetStepNumber);
+
+/// <summary>
+/// An admin's verdict on a game they end: <c>EndKind</c> Aborted (no result — also what an empty body means),
+/// Draw, or Decided with the <c>WinnerId</c> awarded the win.
+/// </summary>
+public sealed record ForceFinishRequest(GameEndKind? EndKind = null, Guid? WinnerId = null);
