@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An admin outcome must name each participant exactly once.** `GameSession.ForceFinish` with an explicit outcome (an award or a draw) rejects one that misses, repeats or adds a player — `GameSession.InvalidOutcome` (422) — instead of silently ignoring a stranger. The admin endpoint does not pass an outcome yet (it still ends a game as aborted).
+
+### Changed
+
+- **Explicit nulls on every channel** (`Platform.Shared.*` **1.10.0**): HTTP responses, bus messages, the session cache and the per-player views write a null property as `"field": null` instead of omitting it. Readers are unaffected.
+- **Platform 1.11.0 behaviour already in effect:** errors use the new list shape `{ field, code, message, params }` (breaking for a client that parsed the old `errors` dictionary) and a request that cannot be bound is a 400 naming the field. The invite consumer retries a transient failure (the platform default ladder until this service configures `Messaging:Retry`) and consumes through the transactional inbox/outbox: `GameSessionStarted` leaves only when the new session commits (it used to reach the broker before the commit), and a redelivered `InviteAccepted` (same message id) is consumed once.
+
+### Dependencies
+
+- Bumped `Platform.Shared.*` to **1.10.0**, then **1.11.0**.
+
 ## [0.3.0] - 2026-10-27
 
 ### Added
