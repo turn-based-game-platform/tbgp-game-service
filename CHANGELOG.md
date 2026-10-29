@@ -24,10 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **One accepted invite could create two games.** A redelivered or re-published `InviteAccepted` created a second session for the same invite. The consumer now skips an invite that already has a session, and a unique index on the session's origin (`OriginType`, `OriginId`) refuses the second insert when two deliveries race. `InitialCreate` was regenerated (pre-release), so a local dev database must be reset once (`reset-dev-db.ps1 -Database game_service`).
 - **A crash at startup exited with code 0:** the startup failure was logged and swallowed, so an orchestrator saw a clean exit and would not restart the service. The failure is now rethrown and the process exits with an error.
+- **`/ready` answered 500 and checked nothing** (the health check service was never registered). It now checks the service's own dependencies — the database, Redis and the bus (`Platform.Shared.*` **1.13.0**): a failing database or Redis makes the service unready (503), a broker outage is reported `degraded` while the service stays ready (events wait in the outbox). `/health` still checks nothing.
 
 ### Dependencies
 
-- Bumped `Platform.Shared.*` to **1.10.0**, then **1.11.0**; the integration tests use the new `Platform.Shared.Testing` (quiet test host).
+- Bumped `Platform.Shared.*` to **1.10.0**, then **1.11.0**, then **1.13.0**; the integration tests use the new `Platform.Shared.Testing` (quiet test host).
 
 ## [0.3.0] - 2026-10-27
 
