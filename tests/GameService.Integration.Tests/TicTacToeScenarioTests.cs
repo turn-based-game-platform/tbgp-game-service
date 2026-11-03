@@ -9,6 +9,7 @@ using Platform.Shared.Caching;
 using Platform.Shared.Infrastructure;
 using Platform.Shared.Kernel.Abstractions;
 using Platform.Shared.Kernel.Primitives;
+using Platform.Shared.Testing;
 using Platform.Shared.Web;
 using TurnBasedGame.GameService.Application.Commands.MakeTurn;
 using TurnBasedGame.GameService.Application.Commands.Rollback;
@@ -73,6 +74,7 @@ public sealed class TicTacToeScenarioTests
     [Test]
     public async Task PlayTicTacToe_ShouldFinishWithXWinningDiagonal()
     {
+        TestLog.Arrange("a new Tic-Tac-Toe game; X, the inviter, moves first");
         var xPlayerId = Guid.CreateVersion7();
         var oPlayerId = Guid.CreateVersion7();
         var sessionId = await CreateGameAsync(xPlayerId, oPlayerId);
@@ -87,6 +89,7 @@ public sealed class TicTacToeScenarioTests
             (Player: xPlayerId, Row: 2, Col: 2), // X wins
         };
 
+        TestLog.Act("X and O play the five moves; X completes the diagonal");
         foreach (var (player, row, col) in moves)
         {
             var result = await SendInNewScope(new MakeTurnCommand(sessionId, player, Move(row, col)));
@@ -96,6 +99,7 @@ public sealed class TicTacToeScenarioTests
         using var scope = _provider.CreateScope();
         var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
         var dto = await mediator.Send(new GetSessionQuery(sessionId, xPlayerId));
+        TestLog.Assert("the game is Decided — X won, O lost — and the board shows the diagonal");
         dto.Should().NotBeNull();
         dto!.Status.Should().Be("Finished");
         dto.CurrentStepNumber.Should().Be(5);
