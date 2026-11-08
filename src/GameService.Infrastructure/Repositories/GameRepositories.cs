@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Platform.Shared.Infrastructure.Persistence;
+using Platform.Shared.Kernel.Paging;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Repositories;
 using TurnBasedGame.GameService.Infrastructure.Data;
@@ -27,13 +29,9 @@ public sealed class GameSessionRepository(GameDbContext context) : IGameSessionR
         return session;
     }
 
-    public async Task<List<GameSession>> GetByParticipantIdAsync(Guid playerId, CancellationToken ct = default)
-        => await context.GameSessions
-            .AsNoTracking()
-            .Include(s => s.Participants)
-            .Where(s => s.Participants.Any(p => p.PlayerId == playerId))
-            .OrderByDescending(s => s.CreatedAtUtc)
-            .ToListAsync(ct);
+    public Task<CursorPage<GameSession>> GetPageByParticipantAsync(
+        Guid playerId, CursorPageRequest page, GameSessionStatus? status = null, string? gameType = null, CancellationToken ct = default)
+        => GameListQueries.MySessionsFeed(context, playerId, status, gameType).ToCursorPageAsync(GameListQueries.MySessions, page, ct);
 
     public async Task<List<GameSession>> GetActiveAsync(CancellationToken ct = default)
         => await context.GameSessions

@@ -1,6 +1,7 @@
 using FluentAssertions;
 using NUnit.Framework;
 using Platform.Shared.Caching;
+using Platform.Shared.Kernel.Paging;
 using TurnBasedGame.GameService.Application.Commands.MakeTurn;
 using TurnBasedGame.GameService.Application.Queries.GetSession;
 using TurnBasedGame.GameService.Domain.Entities;
@@ -83,8 +84,9 @@ public sealed class GameSessionCacheTests
 
         public Task<GameSession?> GetByIdWithJournalAsync(Guid id, CancellationToken ct = default) => GetByIdAsync(id, ct);
 
-        public Task<List<GameSession>> GetByParticipantIdAsync(Guid playerId, CancellationToken ct = default)
-            => Task.FromResult(new List<GameSession> { session });
+        public Task<CursorPage<GameSession>> GetPageByParticipantAsync(
+            Guid playerId, CursorPageRequest page, GameSessionStatus? status = null, string? gameType = null, CancellationToken ct = default)
+            => Task.FromResult(new CursorPage<GameSession>([session], null, false));
 
         public Task<List<GameSession>> GetActiveAsync(CancellationToken ct = default)
             => Task.FromResult(new List<GameSession> { session });

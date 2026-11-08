@@ -171,7 +171,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         using var asB = AsPlayer(b);
         var listing = await asB.GetFromJsonAsync<JsonElement>("/sessions/mine");
 
-        var board = listing.EnumerateArray().Single(s => s.GetProperty("id").GetGuid() == session.Id).GetProperty("boardState");
+        var board = listing.GetProperty("items").EnumerateArray().Single(s => s.GetProperty("id").GetGuid() == session.Id).GetProperty("boardState");
         board.GetRawText().Should().NotContain("ships", "A's fleet is hidden from B in the listing too");
         board.Deserialize<BattleshipView>(Json)!.You.Should().BeNull("B has not placed a fleet");
     }

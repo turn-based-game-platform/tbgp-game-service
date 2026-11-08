@@ -3,6 +3,8 @@ using FluentValidation;
 using FluentValidation.Results;
 using FluentValidation.Validators;
 using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using Platform.Shared.Kernel.Paging;
 using Platform.Shared.Kernel.Primitives;
 using Platform.Shared.Security;
 using Platform.Shared.Web;
@@ -39,15 +41,19 @@ public static class GameEndpoints
         return app;
     }
 
-    private static async Task<IResult> GetMySessions(IMediator mediator, IUserContext userContext, CancellationToken ct)
+    // A player's games: a cursor feed, newest first, each game in the caller's own view.
+    private static async Task<IResult> GetMySessions(
+        IMediator mediator, IUserContext userContext, CancellationToken ct,
+        [FromQuery] int limit = ListLimits.DefaultLimit, [FromQuery] string? before = null, [FromQuery] string? after = null,
+        [FromQuery] string? sort = null, [FromQuery] GameSessionStatus? status = null, [FromQuery] string? gameType = null)
     {
         if (!Guid.TryParse(userContext.UserId, out var userId))
         {
             return Results.Unauthorized();
         }
 
-        var result = await mediator.Send(new GetMySessionsQuery(userId), ct);
-        return Results.Ok(result);
+        var page = new CursorPageRequest(limit, before, after, sort);
+        return Results.Ok(await mediator.Send(new GetMySessionsQuery(userId, page, status, gameType), ct));
     }
 
     private static async Task<IResult> GetSession(Guid id, IMediator mediator, IUserContext userContext, CancellationToken ct)

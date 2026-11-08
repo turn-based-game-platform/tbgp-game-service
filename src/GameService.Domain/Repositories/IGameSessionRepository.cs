@@ -1,3 +1,4 @@
+using Platform.Shared.Kernel.Paging;
 using TurnBasedGame.GameService.Domain.Entities;
 
 namespace TurnBasedGame.GameService.Domain.Repositories;
@@ -11,7 +12,14 @@ public interface IGameSessionRepository
     /// operations that read the journal — a rollback restores the board recorded there.
     /// </summary>
     Task<GameSession?> GetByIdWithJournalAsync(Guid id, CancellationToken ct = default);
-    Task<List<GameSession>> GetByParticipantIdAsync(Guid playerId, CancellationToken ct = default);
+
+    /// <summary>
+    /// A page of a player's sessions, in the order <see cref="GameLists.MySessionSorts"/> allows, narrowed to a status
+    /// and a game when they are given.
+    /// </summary>
+    Task<CursorPage<GameSession>> GetPageByParticipantAsync(
+        Guid playerId, CursorPageRequest page, GameSessionStatus? status = null, string? gameType = null, CancellationToken ct = default);
+
     Task<List<GameSession>> GetActiveAsync(CancellationToken ct = default);
 
     /// <summary>
