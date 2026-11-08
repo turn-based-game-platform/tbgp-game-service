@@ -4,6 +4,5 @@ public enum GameSessionStatus
 {
     Setup,
     InProgress,
-    Finished,
-    Aborted
+    Finished
 }

@@ -291,7 +291,8 @@ public sealed class GameListTests : GameWebAppTestBase
 
     [TestCase("inprogress")]
     [TestCase("Bogus")]
-    public async Task MySessions_ShouldRefuseAStatusNotSpelledAsTheResponsesSpellIt(string status)
+    [TestCase("Aborted")] // how a game ended is its end kind; its status is then Finished
+    public async Task MySessions_ShouldRefuseAStatusTheResponsesNeverSpell(string status)
     {
         using var client = AsPlayer(Guid.CreateVersion7());
 
