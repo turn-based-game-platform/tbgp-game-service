@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
 using NUnit.Framework;
 using Platform.Shared.Caching;
 using Platform.Shared.Infrastructure.Persistence;
@@ -12,7 +14,7 @@ using Platform.Shared.Web;
 namespace TurnBasedGame.GameService.Integration.Tests;
 
 /// <summary>
-/// Readiness checks the service's own dependencies — the database, Redis, the bus and the age of the
+/// Readiness checks the service's own dependencies — the database, Redis (a cache here), the bus and the age of the
 /// outbox — and is anonymous. The harness runs no broker, so the bus is reported degraded and the service is still
 /// ready: the broker is a soft dependency. Readiness under real outages is proven once, in the platform libraries.
 /// </summary>
@@ -34,5 +36,16 @@ public sealed class ReadinessTests : GameWebAppTestBase
         report.Checks.Should().ContainSingle(c => c.Name.StartsWith("masstransit", StringComparison.Ordinal),
             "the bus is checked too — degraded here, with no broker running");
         report.Checks.Should().ContainSingle(c => c.Name == OutboxReadinessOptions.CheckName);
+    }
+
+    [Test]
+    public void Redis_ShouldBeOnlyACache_SoItsOutageLeavesTheServiceReady()
+    {
+        // A session is read from the database while Redis is down (proven in the platform libraries), so a Redis
+        // outage degrades this service instead of taking it out of rotation.
+        var registrations = Factory.Services.GetRequiredService<IOptions<HealthCheckServiceOptions>>().Value.Registrations;
+
+        registrations.Should().ContainSingle(r => r.Name == RedisReadinessCheck.Name)
+            .Which.FailureStatus.Should().Be(HealthStatus.Degraded);
     }
 }

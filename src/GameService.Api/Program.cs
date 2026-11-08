@@ -28,8 +28,8 @@ try
     builder.Services.AddGameInfrastructure(builder.Configuration);
     builder.Services.AddGameMessaging(builder.Configuration);
 
-    // Shared Redis for read-through game-session caching (IPlatformCache) + eviction collector.
-    builder.Services.AddPlatformRedis(builder.Configuration);
+    // Redis only as a cache for read-through game-session caching (IPlatformCache) + eviction collector: best effort.
+    builder.Services.AddPlatformRedisCache(builder.Configuration);
 
     builder.Services.AddPlatformSecurity(builder.Configuration);
 

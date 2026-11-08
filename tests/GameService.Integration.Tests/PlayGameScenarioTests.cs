@@ -46,7 +46,7 @@ public sealed class PlayGameScenarioTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddPlatformJson();
         services.AddGameInfrastructure(configuration);
-        services.AddPlatformRedis(configuration);
+        services.AddPlatformRedisCache(configuration);
         services.AddScoped<ICurrentUserProvider, TestCurrentUserProvider>();
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(MakeTurnCommand).Assembly));
         services.AddPlatformBehaviors(withCacheInvalidation: true);
