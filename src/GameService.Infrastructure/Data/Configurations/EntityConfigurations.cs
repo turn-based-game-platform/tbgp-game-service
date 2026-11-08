@@ -71,8 +71,7 @@ public sealed class GameSessionPlayerConfiguration : IEntityTypeConfiguration<Ga
         builder.Property(x => x.Score).HasPrecision(18, 3);
         builder.HasIndex(x => x.GameSessionId);
 
-        // A player has one seat in a session. Being unique, the index also lets the planner read "my games" from the
-        // player's rows in session order, instead of walking every session and probing for the player.
+        // A player has one seat in a session. The index also serves "my games": the player's seats, in session order.
         builder.HasIndex(x => new { x.PlayerId, x.GameSessionId }, PlayerSessionsIndex).HasDatabaseName(PlayerSessionsIndex).IsUnique();
     }
 }

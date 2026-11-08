@@ -12,8 +12,8 @@ namespace TurnBasedGame.GameService.Infrastructure.Repositories;
 /// </summary>
 public static class GameListQueries
 {
-    /// <summary>The order of "my games", mapped to the session's id.</summary>
-    public static readonly ListSpec<GameSession> MySessions = new(GameLists.MySessionSorts, s => s.Id);
+    /// <summary>The order of "my games", mapped to the session's id on the player's own seat.</summary>
+    public static readonly ListSpec<GameSessionPlayer> MySeats = new(GameLists.MySessionSorts, p => p.GameSessionId);
 
     /// <summary>The admin registry's orders, mapped to the session's members.</summary>
     public static readonly ListSpec<GameSession> AdminSessions = new ListSpec<GameSession>(GameLists.AdminSessionSorts, s => s.Id)
@@ -28,12 +28,26 @@ public static class GameListQueries
         => context.TurnHistory.AsNoTracking().Where(t => t.GameSessionId == sessionId);
 
     /// <summary>
-    /// A player's sessions, of a status and a game when they are given — served by
-    /// <see cref="Data.Configurations.GameSessionPlayerConfiguration.PlayerSessionsIndex"/>: a player has few sessions, so
-    /// the two filters are read off those rows.
+    /// A player's seats, in sessions of a status and a game when they are given — served by
+    /// <see cref="Data.Configurations.GameSessionPlayerConfiguration.PlayerSessionsIndex"/>. The cursor runs on the seat: a
+    /// comparison on the session's own id cannot reach this index, and a page would walk the sessions from the cursor on
+    /// until enough of them were the player's. A player has few sessions, so the two filters are read off those rows.
     /// </summary>
-    public static IQueryable<GameSession> MySessionsFeed(GameDbContext context, Guid playerId, GameSessionStatus? status, string? gameType)
-        => OfStatusAndGame(Sessions(context).Where(s => s.Participants.Any(p => p.PlayerId == playerId)), status, gameType);
+    public static IQueryable<GameSessionPlayer> MySeatsFeed(GameDbContext context, Guid playerId, GameSessionStatus? status, string? gameType)
+    {
+        var seats = context.GameSessionPlayers.AsNoTracking().Where(p => p.PlayerId == playerId);
+        if (status is null && gameType is null)
+        {
+            return seats;
+        }
+
+        var sessions = OfStatusAndGame(context.GameSessions, status, gameType);
+        return seats.Where(p => sessions.Any(s => s.Id == p.GameSessionId));
+    }
+
+    /// <summary>The sessions with these ids, each with its participants.</summary>
+    public static IQueryable<GameSession> SessionsByIds(GameDbContext context, List<Guid> ids)
+        => Sessions(context).Where(s => ids.Contains(s.Id));
 
     /// <summary>
     /// The admin registry: every session, of a status and a game when they are given — served by

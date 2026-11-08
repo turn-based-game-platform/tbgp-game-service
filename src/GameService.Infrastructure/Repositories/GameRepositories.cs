@@ -29,9 +29,14 @@ public sealed class GameSessionRepository(GameDbContext context) : IGameSessionR
         return session;
     }
 
-    public Task<CursorPage<GameSession>> GetPageByParticipantAsync(
+    public async Task<CursorPage<GameSession>> GetPageByParticipantAsync(
         Guid playerId, CursorPageRequest page, GameSessionStatus? status = null, string? gameType = null, CancellationToken ct = default)
-        => GameListQueries.MySessionsFeed(context, playerId, status, gameType).ToCursorPageAsync(GameListQueries.MySessions, page, ct);
+    {
+        var seats = await GameListQueries.MySeatsFeed(context, playerId, status, gameType).ToCursorPageAsync(GameListQueries.MySeats, page, ct);
+        var ids = seats.Items.Select(seat => seat.GameSessionId).ToList();
+        var sessions = await GameListQueries.SessionsByIds(context, ids).ToDictionaryAsync(session => session.Id, ct);
+        return seats.Map(seat => sessions[seat.GameSessionId]);
+    }
 
     public Task<OffsetPage<GameSession>> GetRegistryPageAsync(
         OffsetPageRequest page, GameSessionStatus? status = null, string? gameType = null, CancellationToken ct = default)

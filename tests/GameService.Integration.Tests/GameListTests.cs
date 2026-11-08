@@ -322,16 +322,22 @@ public sealed class GameListTests : GameWebAppTestBase
 
         foreach (var sort in new[] { "-id", "id" })
         {
-            var first = await GameListQueries.MySessionsFeed(db, players[0], null, null)
-                .ToCursorPageAsync(GameListQueries.MySessions, new CursorPageRequest(5, Sort: sort));
+            var first = await GameListQueries.MySeatsFeed(db, players[0], null, null)
+                .ToCursorPageAsync(GameListQueries.MySeats, new CursorPageRequest(5, Sort: sort));
             var cursor = sort.StartsWith('-') ? new CursorPageRequest(5, Before: first.NextCursor, Sort: sort)
                 : new CursorPageRequest(5, After: first.NextCursor, Sort: sort);
             foreach (var request in new[] { new CursorPageRequest(5, Sort: sort), cursor })
             {
-                await ListChecks.AssertIndexedAsync(db,
-                    GameListQueries.MySessionsFeed(db, players[0], null, null).ToCursorQuery(GameListQueries.MySessions, request),
+                var plan = await ListChecks.AssertIndexedAsync(db,
+                    GameListQueries.MySeatsFeed(db, players[0], null, null).ToCursorQuery(GameListQueries.MySeats, request),
                     "game_session_players", GameSessionPlayerConfiguration.PlayerSessionsIndex);
+                plan.Should().NotContain("game_sessions", "a page reads only the player's own rows, however deep the cursor is");
             }
+
+            // A filter is read off the same rows.
+            await ListChecks.AssertIndexedAsync(db,
+                GameListQueries.MySeatsFeed(db, players[0], GameSessionStatus.InProgress, null).ToCursorQuery(GameListQueries.MySeats, cursor),
+                "game_session_players", GameSessionPlayerConfiguration.PlayerSessionsIndex);
         }
     }
 
