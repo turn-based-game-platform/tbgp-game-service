@@ -10,8 +10,5 @@ public sealed class GetAdminSessionsQueryValidator : AbstractValidator<GetAdminS
     public GetAdminSessionsQueryValidator()
     {
         Include(new OffsetPageRules<GetAdminSessionsQuery>(x => x.Page, GameLists.AdminSessionSorts));
-
-        // A bare number binds to the enum whether it names a member or not.
-        RuleFor(x => x.Status).IsInEnum();
     }
 }

@@ -8,9 +8,6 @@ public sealed class ForceFinishCommandValidator : AbstractValidator<ForceFinishC
 {
     public ForceFinishCommandValidator()
     {
-        RuleFor(x => x.EndKind)
-            .IsInEnum().WithMessage("End kind must be Aborted, Draw or Decided.");
-
         RuleFor(x => x.WinnerId)
             .NotNull().When(x => x.EndKind == GameEndKind.Decided)
             .WithMessage("A decided outcome needs the winner.");

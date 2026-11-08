@@ -10,8 +10,5 @@ public sealed class GetMySessionsQueryValidator : AbstractValidator<GetMySession
     public GetMySessionsQueryValidator()
     {
         Include(new CursorPageRules<GetMySessionsQuery>(x => x.Page, GameLists.MySessionSorts));
-
-        // A bare number binds to the enum whether it names a member or not.
-        RuleFor(x => x.Status).IsInEnum();
     }
 }
