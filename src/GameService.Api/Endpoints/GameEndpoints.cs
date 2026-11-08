@@ -43,7 +43,7 @@ public static class GameEndpoints
     private static async Task<IResult> GetMySessions(
         IMediator mediator, IUserContext userContext, CancellationToken ct,
         [FromQuery] int limit = ListLimits.DefaultLimit, [FromQuery] string? before = null, [FromQuery] string? after = null,
-        [FromQuery] string? sort = null, [FromQuery] GameSessionStatus? status = null, [FromQuery] string? gameType = null)
+        [FromQuery] string? sort = null, [FromQuery] EnumName<GameSessionStatus>? status = null, [FromQuery] string? gameType = null)
     {
         if (!Guid.TryParse(userContext.UserId, out var userId))
         {
@@ -51,7 +51,7 @@ public static class GameEndpoints
         }
 
         var page = new CursorPageRequest(limit, before, after, sort);
-        return Results.Ok(await mediator.Send(new GetMySessionsQuery(userId, page, status, gameType), ct));
+        return Results.Ok(await mediator.Send(new GetMySessionsQuery(userId, page, status?.Value, gameType), ct));
     }
 
     private static async Task<IResult> GetSession(Guid id, IMediator mediator, IUserContext userContext, CancellationToken ct)
@@ -100,10 +100,10 @@ public static class GameEndpoints
     // The admin registry: every session, newest first unless another order is named.
     private static async Task<IResult> GetAdminSessions(
         IMediator mediator, CancellationToken ct,
-        [FromQuery] GameSessionStatus? status = null, [FromQuery] string? gameType = null, [FromQuery] string? sort = null,
+        [FromQuery] EnumName<GameSessionStatus>? status = null, [FromQuery] string? gameType = null, [FromQuery] string? sort = null,
         [FromQuery] int page = 1, [FromQuery] int pageSize = ListLimits.DefaultPageSize)
     {
-        var result = await mediator.Send(new GetAdminSessionsQuery(new OffsetPageRequest(page, pageSize, sort), status, gameType), ct);
+        var result = await mediator.Send(new GetAdminSessionsQuery(new OffsetPageRequest(page, pageSize, sort), status?.Value, gameType), ct);
         return Results.Ok(PageResult<GameSessionDto>.Create(result.Items, result.TotalItems, page, pageSize));
     }
 

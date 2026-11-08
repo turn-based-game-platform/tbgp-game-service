@@ -297,7 +297,7 @@ public sealed class GameListTests : GameWebAppTestBase
     {
         using var client = AsPlayer(Guid.CreateVersion7());
 
-        (await ErrorAsync(client, $"{MySessions}?status={status}")).Should().Be(("status", "Validation.Enum"));
+        (await ErrorAsync(client, $"{MySessions}?status={status}")).Should().Be(("status", "Request.InvalidValue"));
     }
 
     [Test]
