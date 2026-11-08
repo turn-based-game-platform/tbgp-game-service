@@ -1,7 +1,5 @@
+using System.Diagnostics;
 using System.Text.Json;
-using FluentValidation;
-using FluentValidation.Results;
-using FluentValidation.Validators;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Platform.Shared.Kernel.Paging;
@@ -86,20 +84,13 @@ public static class GameEndpoints
             return Results.Unauthorized();
         }
 
-        // An unknown action name never gets here: the typed field fails binding (400 naming "action"). A bare
-        // number the enum does not define still binds, so it is refused the same way the validators refuse one.
+        // Anything but a named action fails binding (a 400 naming "action"); only the compiler still asks for the last arm.
         var action = request.Action switch
         {
             TurnActionKind.EndTurn => TurnAction.EndTurn,
             TurnActionKind.Finish => TurnAction.Finish,
             TurnActionKind.Move => TurnAction.Move(request.Payload),
-            _ => throw new ValidationException(
-            [
-                new ValidationFailure("action", "Action must be EndTurn, Finish or Move.")
-                {
-                    ErrorCode = nameof(EnumValidator<object, object>)
-                }
-            ])
+            _ => throw new UnreachableException()
         };
 
         var result = await mediator.Send(new MakeTurnCommand(id, userId, action), ct);
