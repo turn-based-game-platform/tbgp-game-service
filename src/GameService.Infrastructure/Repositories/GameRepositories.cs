@@ -49,17 +49,14 @@ public sealed class GameSessionRepository(GameDbContext context) : IGameSessionR
 
 public sealed class TurnHistoryRepository(GameDbContext context) : ITurnHistoryRepository
 {
-    public async Task<List<TurnHistory>> GetBySessionIdAsync(Guid sessionId, CancellationToken ct = default)
-        => await context.TurnHistory
-            .AsNoTracking()
-            .Where(t => t.GameSessionId == sessionId)
-            .OrderBy(t => t.StepNumber)
-            .ToListAsync(ct);
+    public Task<CursorPage<TurnHistory>> GetPageBySessionIdAsync(Guid sessionId, CursorPageRequest page, CancellationToken ct = default)
+        => GameListQueries.TurnFeed(context, sessionId).ToCursorPageAsync(GameListQueries.Turns, page, ct);
 
     public async Task<List<SessionStateHistory>> GetStateHistoryBySessionIdAsync(Guid sessionId, CancellationToken ct = default)
         => await context.SessionStateHistory
             .AsNoTracking()
             .Where(s => s.GameSessionId == sessionId)
-            .OrderBy(s => s.StepNumber)
+            .OrderByDescending(s => s.Id)
+            .Take(GameLists.StateHistoryLimit)
             .ToListAsync(ct);
 }

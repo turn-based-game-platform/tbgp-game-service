@@ -26,6 +26,84 @@ public sealed class GameListTests : GameWebAppTestBase
     private const string AdminSessions = "/admin/sessions";
 
     [Test]
+    public async Task History_ShouldWalkEveryTurnOnce_InStepOrder_KeepingWhatARollbackSuperseded()
+    {
+        TestLog.Arrange("eight turns, a rollback to step 6, and the seventh played again");
+        var alice = Guid.CreateVersion7();
+        var bob = Guid.CreateVersion7();
+        var session = await SeedSessionAsync(alice, bob);
+        for (var turn = 0; turn < 8; turn++)
+        {
+            await EndTurnAsync(session.Id, turn % 2 == 0 ? alice : bob);
+        }
+
+        using var admin = AsAdmin(Guid.CreateVersion7());
+        (await admin.PostAsJsonAsync($"{AdminSessions}/{session.Id}/rollback", new { targetStepNumber = 6 })).EnsureSuccessStatusCode();
+        await EndTurnAsync(session.Id, alice);
+
+        TestLog.Act("the admin reads the history three turns at a time");
+        var url = $"{AdminSessions}/{session.Id}/history";
+        var walked = await ListChecks.WalkAsync(
+            async cursor => (await HistoryAsync(admin, $"{url}?limit=3" + After(cursor))).Turns,
+            turn => turn.Id);
+        var states = (await HistoryAsync(admin, url)).States;
+
+        TestLog.Assert("every turn once, by step, the superseded ones kept and marked; the transitions newest first");
+        walked.Select(t => t.StepNumber).Should().Equal(1, 2, 3, 4, 5, 6, 7, 7, 8);
+        walked.Where(t => t.IsSuperseded).Select(t => t.StepNumber).Should().Equal(7, 8);
+        states.Select(s => s.TransitionType).Should().Equal(nameof(SessionTransitionType.RolledBackTo), nameof(SessionTransitionType.Normal));
+    }
+
+    [Test]
+    public async Task History_ShouldRefuseABadLimitSortOrCursor_UnderItsField()
+    {
+        var session = await SeedSessionAsync(Guid.CreateVersion7(), Guid.CreateVersion7());
+        using var admin = AsAdmin(Guid.CreateVersion7());
+        var url = $"{AdminSessions}/{session.Id}/history";
+
+        (await ErrorAsync(admin, $"{url}?limit=0")).Field.Should().Be("limit");
+        (await ErrorAsync(admin, $"{url}?limit=101")).Field.Should().Be("limit");
+        (await ErrorAsync(admin, $"{url}?sort=occurredAt")).Should().Be(("sort", ListErrorCodes.SortNotAllowed));
+
+        // A cursor of another order is not this feed's: it is refused under the parameter it was sent in.
+        var foreign = new PageCursor("name,id", [JsonSerializer.SerializeToElement("a")], Guid.CreateVersion7()).Encode();
+        (await ErrorAsync(admin, $"{url}?after={Uri.EscapeDataString(foreign)}")).Should().Be(("after", ListErrorCodes.InvalidCursor));
+    }
+
+    [Test]
+    public async Task History_ShouldBeServedByItsIndex()
+    {
+        // Which index the planner takes depends on the statistics, so the table holds what a live one would — many sessions,
+        // a few dozen turns each — vacuumed and analyzed as autovacuum keeps it.
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var sessions = Enumerable.Range(0, 200).Select(_ => Guid.CreateVersion7()).ToList();
+        foreach (var session in sessions)
+        {
+            for (var step = 1; step <= 30; step++)
+            {
+                db.TurnHistory.Add(TurnHistory.Record(session, step, Guid.CreateVersion7(), TurnAction.EndTurn, EmptyJson.Object, null));
+            }
+        }
+
+        await db.SaveChangesAsync();
+        await AnalyzeAsync(db, typeof(TurnHistory));
+
+        foreach (var sort in new[] { GameLists.StepNumber, "-" + GameLists.StepNumber })
+        {
+            var first = await GameListQueries.TurnFeed(db, sessions[0]).ToCursorPageAsync(GameListQueries.Turns, new CursorPageRequest(5, Sort: sort));
+            var cursor = sort.StartsWith('-') ? new CursorPageRequest(5, Before: first.NextCursor, Sort: sort)
+                : new CursorPageRequest(5, After: first.NextCursor, Sort: sort);
+            foreach (var request in new[] { new CursorPageRequest(5, Sort: sort), cursor })
+            {
+                await ListChecks.AssertIndexedAsync(db,
+                    GameListQueries.TurnFeed(db, sessions[0]).ToCursorQuery(GameListQueries.Turns, request),
+                    "turn_history", TurnHistoryConfiguration.FeedIndex);
+            }
+        }
+    }
+
+    [Test]
     public async Task AdminSessions_ShouldListEveryStatus_NewestFirst_InPagesWithATotal()
     {
         TestLog.Arrange("three games — finished, in play, in setup — the newest in the database");
@@ -262,6 +340,21 @@ public sealed class GameListTests : GameWebAppTestBase
 
     private static string Before(string? cursor) => cursor is null ? string.Empty : $"&before={Uri.EscapeDataString(cursor)}";
 
+    private static string After(string? cursor) => cursor is null ? string.Empty : $"&after={Uri.EscapeDataString(cursor)}";
+
+    private async Task EndTurnAsync(Guid sessionId, Guid player)
+    {
+        using var client = AsPlayer(player);
+        (await client.PostAsJsonAsync($"/sessions/{sessionId}/turns", new { action = "EndTurn" })).EnsureSuccessStatusCode();
+    }
+
+    private static async Task<HistoryBody> HistoryAsync(HttpClient client, string url)
+    {
+        var response = await client.GetAsync(url);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<HistoryBody>())!;
+    }
+
     private async Task<GameSession> SeedFinishedAsync(Guid firstToMove)
     {
         var session = await SeedSessionAsync(firstToMove, Guid.CreateVersion7());
@@ -313,4 +406,10 @@ public sealed class GameListTests : GameWebAppTestBase
     private sealed record SessionRow(Guid Id, string Status, string GameType);
 
     private sealed record RegistryPage(List<SessionRow> Items, int Page, int PageSize, long TotalItems);
+
+    private sealed record TurnRow(Guid Id, int StepNumber, bool IsSuperseded);
+
+    private sealed record StateRow(Guid Id, string TransitionType);
+
+    private sealed record HistoryBody(CursorPage<TurnRow> Turns, List<StateRow> States);
 }

@@ -116,9 +116,13 @@ public static class GameEndpoints
         return Results.Ok(PageResult<GameSessionDto>.Create(result.Items, result.TotalItems, page, pageSize));
     }
 
-    private static async Task<IResult> GetSessionHistory(Guid id, IMediator mediator, CancellationToken ct)
+    // A session's history: its turns as a cursor feed by step, and its status transitions (few, and bounded).
+    private static async Task<IResult> GetSessionHistory(
+        Guid id, IMediator mediator, CancellationToken ct,
+        [FromQuery] int limit = ListLimits.DefaultLimit, [FromQuery] string? before = null, [FromQuery] string? after = null,
+        [FromQuery] string? sort = null)
     {
-        var (turns, states) = await mediator.Send(new GetSessionHistoryQuery(id), ct);
+        var (turns, states) = await mediator.Send(new GetSessionHistoryQuery(id, new CursorPageRequest(limit, before, after, sort)), ct);
         return Results.Ok(new { turns, states });
     }
 

@@ -19,6 +19,14 @@ public static class GameListQueries
     public static readonly ListSpec<GameSession> AdminSessions = new ListSpec<GameSession>(GameLists.AdminSessionSorts, s => s.Id)
         .SortBy(GameLists.FinishedAt, s => s.FinishedAtUtc);
 
+    /// <summary>The order of a session's turns, mapped to the entry's step number.</summary>
+    public static readonly ListSpec<TurnHistory> Turns = new ListSpec<TurnHistory>(GameLists.TurnSorts, t => t.Id)
+        .SortBy(GameLists.StepNumber, t => t.StepNumber);
+
+    /// <summary>A session's turns — served by <see cref="Data.Configurations.TurnHistoryConfiguration.FeedIndex"/>.</summary>
+    public static IQueryable<TurnHistory> TurnFeed(GameDbContext context, Guid sessionId)
+        => context.TurnHistory.AsNoTracking().Where(t => t.GameSessionId == sessionId);
+
     /// <summary>
     /// A player's sessions, of a status and a game when they are given — served by
     /// <see cref="Data.Configurations.GameSessionPlayerConfiguration.PlayerSessionsIndex"/>: a player has few sessions, so
