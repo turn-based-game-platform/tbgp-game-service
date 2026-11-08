@@ -189,9 +189,20 @@ public partial class InitialCreate : Migration
             column: "game_session_id");
 
         migrationBuilder.CreateIndex(
-            name: "ix_game_session_players_player_id",
+            name: "ix_game_session_players_player_sessions",
             table: "game_session_players",
-            column: "player_id");
+            columns: new[] { "player_id", "game_session_id" },
+            unique: true);
+
+        migrationBuilder.CreateIndex(
+            name: "ix_game_sessions_finished",
+            table: "game_sessions",
+            columns: new[] { "finished_at_utc", "id" });
+
+        migrationBuilder.CreateIndex(
+            name: "ix_game_sessions_game_type",
+            table: "game_sessions",
+            columns: new[] { "game_type", "id" });
 
         migrationBuilder.CreateIndex(
             name: "ix_game_sessions_origin_type_origin_id",
@@ -202,7 +213,7 @@ public partial class InitialCreate : Migration
         migrationBuilder.CreateIndex(
             name: "ix_game_sessions_status",
             table: "game_sessions",
-            column: "status");
+            columns: new[] { "status", "id" });
 
         migrationBuilder.CreateIndex(
             name: "ix_inbox_state_delivered",
@@ -242,9 +253,9 @@ public partial class InitialCreate : Migration
             column: "game_session_id");
 
         migrationBuilder.CreateIndex(
-            name: "ix_turn_history_game_session_id",
+            name: "ix_turn_history_feed",
             table: "turn_history",
-            column: "game_session_id");
+            columns: new[] { "game_session_id", "step_number", "id" });
     }
 
     /// <inheritdoc />

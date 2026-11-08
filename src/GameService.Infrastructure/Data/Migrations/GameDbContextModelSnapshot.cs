@@ -332,12 +332,18 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
                     b.HasKey("Id")
                         .HasName("pk_game_sessions");
 
-                    b.HasIndex("Status")
-                        .HasDatabaseName("ix_game_sessions_status");
-
                     b.HasIndex("OriginType", "OriginId")
                         .IsUnique()
                         .HasDatabaseName("ix_game_sessions_origin_type_origin_id");
+
+                    b.HasIndex(new[] { "FinishedAtUtc", "Id" }, "ix_game_sessions_finished")
+                        .HasDatabaseName("ix_game_sessions_finished");
+
+                    b.HasIndex(new[] { "GameType", "Id" }, "ix_game_sessions_game_type")
+                        .HasDatabaseName("ix_game_sessions_game_type");
+
+                    b.HasIndex(new[] { "Status", "Id" }, "ix_game_sessions_status")
+                        .HasDatabaseName("ix_game_sessions_status");
 
                     b.ToTable("game_sessions", (string)null);
                 });
@@ -381,8 +387,9 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
                     b.HasIndex("GameSessionId")
                         .HasDatabaseName("ix_game_session_players_game_session_id");
 
-                    b.HasIndex("PlayerId")
-                        .HasDatabaseName("ix_game_session_players_player_id");
+                    b.HasIndex(new[] { "PlayerId", "GameSessionId" }, "ix_game_session_players_player_sessions")
+                        .IsUnique()
+                        .HasDatabaseName("ix_game_session_players_player_sessions");
 
                     b.ToTable("game_session_players", (string)null);
                 });
@@ -488,8 +495,8 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
                     b.HasKey("Id")
                         .HasName("pk_turn_history");
 
-                    b.HasIndex("GameSessionId")
-                        .HasDatabaseName("ix_turn_history_game_session_id");
+                    b.HasIndex(new[] { "GameSessionId", "StepNumber", "Id" }, "ix_turn_history_feed")
+                        .HasDatabaseName("ix_turn_history_feed");
 
                     b.ToTable("turn_history", (string)null);
                 });
