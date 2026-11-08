@@ -33,13 +33,9 @@ public sealed class GameSessionRepository(GameDbContext context) : IGameSessionR
         Guid playerId, CursorPageRequest page, GameSessionStatus? status = null, string? gameType = null, CancellationToken ct = default)
         => GameListQueries.MySessionsFeed(context, playerId, status, gameType).ToCursorPageAsync(GameListQueries.MySessions, page, ct);
 
-    public async Task<List<GameSession>> GetActiveAsync(CancellationToken ct = default)
-        => await context.GameSessions
-            .AsNoTracking()
-            .Include(s => s.Participants)
-            .Where(s => s.Status == GameSessionStatus.InProgress)
-            .OrderByDescending(s => s.CreatedAtUtc)
-            .ToListAsync(ct);
+    public Task<OffsetPage<GameSession>> GetRegistryPageAsync(
+        OffsetPageRequest page, GameSessionStatus? status = null, string? gameType = null, CancellationToken ct = default)
+        => GameListQueries.AdminRegistry(context, status, gameType).ToOffsetPageAsync(GameListQueries.AdminSessions, page, ct);
 
     public async Task<bool> ExistsForOriginAsync(GameSessionOriginType originType, Guid originId, CancellationToken ct = default)
         => await context.GameSessions.AnyAsync(s => s.OriginType == originType && s.OriginId == originId, ct);

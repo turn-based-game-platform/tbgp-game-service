@@ -11,6 +11,7 @@ using Platform.Shared.Kernel.Serialization;
 using Platform.Shared.Testing;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Games;
+using TurnBasedGame.GameService.Domain.Repositories;
 using TurnBasedGame.GameService.Infrastructure.Data;
 using TurnBasedGame.GameService.Infrastructure.Data.Configurations;
 using TurnBasedGame.GameService.Infrastructure.Repositories;
@@ -22,6 +23,122 @@ namespace TurnBasedGame.GameService.Integration.Tests;
 public sealed class GameListTests : GameWebAppTestBase
 {
     private const string MySessions = "/sessions/mine";
+    private const string AdminSessions = "/admin/sessions";
+
+    [Test]
+    public async Task AdminSessions_ShouldListEveryStatus_NewestFirst_InPagesWithATotal()
+    {
+        TestLog.Arrange("three games — finished, in play, in setup — the newest in the database");
+        var alice = Guid.CreateVersion7();
+        var finished = await SeedFinishedAsync(alice);
+        var playing = await SeedSessionAsync(alice, Guid.CreateVersion7());
+        var inSetup = await SeedSessionAsync(BattleshipProcessor.GameTypeKey, J(new BattleshipConfig(10)), alice, Guid.CreateVersion7());
+
+        TestLog.Act("the admin reads the first two pages of two");
+        using var admin = AsAdmin(Guid.CreateVersion7());
+        var first = await RegistryAsync(admin, "pageSize=2");
+        var second = await RegistryAsync(admin, "page=2&pageSize=2");
+
+        TestLog.Assert("all three, newest first, each with its status and the total of the list");
+        var newest = first.Items.Concat(second.Items).Take(3).ToList();
+        newest.Select(s => s.Id).Should().Equal(inSetup.Id, playing.Id, finished.Id);
+        newest.Select(s => s.Status).Should().Equal(
+            nameof(GameSessionStatus.Setup), nameof(GameSessionStatus.InProgress), nameof(GameSessionStatus.Finished));
+        first.TotalItems.Should().BeGreaterThanOrEqualTo(3);
+        first.Page.Should().Be(1);
+        second.Page.Should().Be(2);
+    }
+
+    [Test]
+    public async Task AdminSessions_ShouldFilterByStatusAndGame()
+    {
+        TestLog.Arrange("a stub game finished, Tic-Tac-Toe in play, Battleship in setup");
+        var alice = Guid.CreateVersion7();
+        var finished = await SeedFinishedAsync(alice);
+        var ticTacToe = await SeedSessionAsync(TicTacToeProcessor.GameTypeKey, J(new TicTacToeProposal(3)), alice, Guid.CreateVersion7());
+        var inSetup = await SeedSessionAsync(BattleshipProcessor.GameTypeKey, J(new BattleshipConfig(10)), alice, Guid.CreateVersion7());
+
+        TestLog.Act("the admin narrows the registry by a status, by a game, and by both");
+        using var admin = AsAdmin(Guid.CreateVersion7());
+        var ofStatus = await RegistryAsync(admin, $"status={GameSessionStatus.Setup}&pageSize=100");
+        var ofGame = await RegistryAsync(admin, $"gameType={TicTacToeProcessor.GameTypeKey}&pageSize=100");
+        var ofBoth = await RegistryAsync(admin, $"status={GameSessionStatus.Finished}&gameType={StubGameProcessor.GameTypeKey}");
+
+        TestLog.Assert("each filter leaves only its games, the newest of them first");
+        ofStatus.Items.Should().OnlyContain(s => s.Status == nameof(GameSessionStatus.Setup));
+        ofStatus.Items[0].Id.Should().Be(inSetup.Id);
+        ofGame.Items.Should().OnlyContain(s => s.GameType == TicTacToeProcessor.GameTypeKey);
+        ofGame.Items[0].Id.Should().Be(ticTacToe.Id);
+        ofBoth.Items.Should().OnlyContain(s => s.Status == nameof(GameSessionStatus.Finished) && s.GameType == StubGameProcessor.GameTypeKey);
+        ofBoth.Items[0].Id.Should().Be(finished.Id);
+    }
+
+    [Test]
+    public async Task AdminSessions_ShouldOrderByWhenGamesEnded()
+    {
+        TestLog.Arrange("the older game ends last");
+        var alice = Guid.CreateVersion7();
+        var older = await SeedSessionAsync(alice, Guid.CreateVersion7());
+        var newer = await SeedFinishedAsync(alice);
+        await FinishAsync(older.Id, alice);
+
+        TestLog.Act("the admin lists the finished games by when they ended");
+        using var admin = AsAdmin(Guid.CreateVersion7());
+        var page = await RegistryAsync(admin, $"status={GameSessionStatus.Finished}&sort=-finishedAt&pageSize=2");
+
+        TestLog.Assert("the game that ended last comes first, though it started earlier");
+        page.Items.Select(s => s.Id).Should().Equal(older.Id, newer.Id);
+    }
+
+    [Test]
+    public async Task AdminSessions_ShouldRefuseABadPageSortOrStatus_UnderItsField()
+    {
+        using var admin = AsAdmin(Guid.CreateVersion7());
+
+        (await ErrorAsync(admin, $"{AdminSessions}?page=0")).Field.Should().Be("page");
+        (await ErrorAsync(admin, $"{AdminSessions}?pageSize=101")).Field.Should().Be("pageSize");
+        (await ErrorAsync(admin, $"{AdminSessions}?sort=status")).Should().Be(("sort", ListErrorCodes.SortNotAllowed));
+        (await ErrorAsync(admin, $"{AdminSessions}?status=9")).Field.Should().Be("status");
+    }
+
+    [Test]
+    public async Task AdminSessions_ShouldBeServedByTheirIndexes()
+    {
+        // Which index the planner takes depends on the statistics, so the table holds what a live one would — the games in
+        // play a small share of all there ever were, one game far rarer than another (for a common value the primary key,
+        // read backward and filtered, is as good) — vacuumed and analyzed as autovacuum keeps it.
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var processors = scope.ServiceProvider.GetRequiredService<IGameProcessorRegistry>();
+        var adminId = Guid.CreateVersion7();
+        for (var i = 0; i < 1000; i++)
+        {
+            var session = i % 40 == 1
+                ? GameSession.CreateFromInvite(processors.Get(TicTacToeProcessor.GameTypeKey), Guid.CreateVersion7(), J(new TicTacToeProposal(3)), Guid.CreateVersion7(), Guid.CreateVersion7())
+                : GameSession.CreateFromInvite(processors.Get(StubGameProcessor.GameTypeKey), Guid.CreateVersion7(), EmptyJson.Object, Guid.CreateVersion7(), Guid.CreateVersion7());
+            if (i % 50 != 0)
+            {
+                session.ForceFinish(adminId).IsSuccess.Should().BeTrue();
+            }
+
+            db.GameSessions.Add(session);
+        }
+
+        await db.SaveChangesAsync();
+        await AnalyzeAsync(db, typeof(GameSession));
+
+        foreach (var (status, gameType, sort, index) in new (GameSessionStatus?, string?, string?, string)[]
+        {
+            (GameSessionStatus.InProgress, null, null, GameSessionConfiguration.StatusIndex),
+            (null, TicTacToeProcessor.GameTypeKey, null, GameSessionConfiguration.GameTypeIndex),
+            (null, null, "-" + GameLists.FinishedAt, GameSessionConfiguration.FinishedIndex),
+        })
+        {
+            await ListChecks.AssertIndexedAsync(db,
+                GameListQueries.AdminRegistry(db, status, gameType).ToOffsetQuery(GameListQueries.AdminSessions, new OffsetPageRequest(Sort: sort)),
+                "game_sessions", index);
+        }
+    }
 
     [Test]
     public async Task MySessions_ShouldWalkEverySessionOnce_NewestFirst_WhileGamesStart()
@@ -145,6 +262,26 @@ public sealed class GameListTests : GameWebAppTestBase
 
     private static string Before(string? cursor) => cursor is null ? string.Empty : $"&before={Uri.EscapeDataString(cursor)}";
 
+    private async Task<GameSession> SeedFinishedAsync(Guid firstToMove)
+    {
+        var session = await SeedSessionAsync(firstToMove, Guid.CreateVersion7());
+        await FinishAsync(session.Id, firstToMove);
+        return session;
+    }
+
+    private async Task FinishAsync(Guid sessionId, Guid firstToMove)
+    {
+        using var client = AsPlayer(firstToMove);
+        (await client.PostAsJsonAsync($"/sessions/{sessionId}/turns", new { action = "Finish" })).EnsureSuccessStatusCode();
+    }
+
+    private static async Task<RegistryPage> RegistryAsync(HttpClient client, string query)
+    {
+        var response = await client.GetAsync($"{AdminSessions}?{query}");
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return (await response.Content.ReadFromJsonAsync<RegistryPage>())!;
+    }
+
     private static async Task AnalyzeAsync(GameDbContext db, params Type[] entities)
     {
         foreach (var entity in entities)
@@ -174,4 +311,6 @@ public sealed class GameListTests : GameWebAppTestBase
     }
 
     private sealed record SessionRow(Guid Id, string Status, string GameType);
+
+    private sealed record RegistryPage(List<SessionRow> Items, int Page, int PageSize, long TotalItems);
 }

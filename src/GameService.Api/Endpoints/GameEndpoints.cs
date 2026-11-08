@@ -106,10 +106,14 @@ public static class GameEndpoints
         return result.ToProblem(http);
     }
 
-    private static async Task<IResult> GetAdminSessions(IMediator mediator, CancellationToken ct)
+    // The admin registry: every session, newest first unless another order is named.
+    private static async Task<IResult> GetAdminSessions(
+        IMediator mediator, CancellationToken ct,
+        [FromQuery] GameSessionStatus? status = null, [FromQuery] string? gameType = null, [FromQuery] string? sort = null,
+        [FromQuery] int page = 1, [FromQuery] int pageSize = ListLimits.DefaultPageSize)
     {
-        var result = await mediator.Send(new GetAdminSessionsQuery(), ct);
-        return Results.Ok(result);
+        var result = await mediator.Send(new GetAdminSessionsQuery(new OffsetPageRequest(page, pageSize, sort), status, gameType), ct);
+        return Results.Ok(PageResult<GameSessionDto>.Create(result.Items, result.TotalItems, page, pageSize));
     }
 
     private static async Task<IResult> GetSessionHistory(Guid id, IMediator mediator, CancellationToken ct)

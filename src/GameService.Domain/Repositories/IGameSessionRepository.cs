@@ -20,7 +20,12 @@ public interface IGameSessionRepository
     Task<CursorPage<GameSession>> GetPageByParticipantAsync(
         Guid playerId, CursorPageRequest page, GameSessionStatus? status = null, string? gameType = null, CancellationToken ct = default);
 
-    Task<List<GameSession>> GetActiveAsync(CancellationToken ct = default);
+    /// <summary>
+    /// A page of the admin registry — every session, in the order <see cref="GameLists.AdminSessionSorts"/> allows,
+    /// narrowed to a status and a game when they are given.
+    /// </summary>
+    Task<OffsetPage<GameSession>> GetRegistryPageAsync(
+        OffsetPageRequest page, GameSessionStatus? status = null, string? gameType = null, CancellationToken ct = default);
 
     /// <summary>
     /// Whether a session was already created from this origin (e.g. this accepted invite) — the business key

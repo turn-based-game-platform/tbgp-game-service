@@ -88,8 +88,9 @@ public sealed class GameSessionCacheTests
             Guid playerId, CursorPageRequest page, GameSessionStatus? status = null, string? gameType = null, CancellationToken ct = default)
             => Task.FromResult(new CursorPage<GameSession>([session], null, false));
 
-        public Task<List<GameSession>> GetActiveAsync(CancellationToken ct = default)
-            => Task.FromResult(new List<GameSession> { session });
+        public Task<OffsetPage<GameSession>> GetRegistryPageAsync(
+            OffsetPageRequest page, GameSessionStatus? status = null, string? gameType = null, CancellationToken ct = default)
+            => Task.FromResult(new OffsetPage<GameSession>([session], 1));
 
         public Task<bool> ExistsForOriginAsync(GameSessionOriginType originType, Guid originId, CancellationToken ct = default)
             => Task.FromResult(session.OriginType == originType && session.OriginId == originId);
