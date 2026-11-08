@@ -31,10 +31,10 @@ public static class GameEndpoints
         group.MapPost("/{id:guid}/setup", SubmitSetup).RequireAuthorization();
         group.MapPost("/{id:guid}/turns", MakeTurn).RequireAuthorization();
 
-        app.MapGet("/admin/sessions", GetAdminSessions).RequireAuthorization("platform.admin");
-        app.MapGet("/admin/sessions/{id:guid}/history", GetSessionHistory).RequireAuthorization("platform.admin");
-        app.MapPost("/admin/sessions/{id:guid}/force-finish", ForceFinish).RequireAuthorization("platform.admin");
-        app.MapPost("/admin/sessions/{id:guid}/rollback", Rollback).RequireAuthorization("platform.admin");
+        app.MapGet("/admin/sessions", GetAdminSessions).RequireAuthorization(PlatformPolicies.Admin);
+        app.MapGet("/admin/sessions/{id:guid}/history", GetSessionHistory).RequireAuthorization(PlatformPolicies.Admin);
+        app.MapPost("/admin/sessions/{id:guid}/force-finish", ForceFinish).RequireAuthorization(PlatformPolicies.Admin);
+        app.MapPost("/admin/sessions/{id:guid}/rollback", Rollback).RequireAuthorization(PlatformPolicies.Admin);
 
         return app;
     }
