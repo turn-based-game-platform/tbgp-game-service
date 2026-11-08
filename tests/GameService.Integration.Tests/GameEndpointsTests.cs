@@ -67,19 +67,20 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         error.GetProperty("code").GetString().Should().Be("Request.InvalidJson");
     }
 
-    [Test]
-    public async Task MakeTurn_UndefinedActionNumber_Returns400_OnTheActionField()
+    [TestCase(1)] // a number that names a member
+    [TestCase(7)] // a number that names none
+    public async Task MakeTurn_ActionAsANumber_Returns400_OnTheActionField(int number)
     {
         var inviter = Guid.CreateVersion7();
         var session = await SeedSessionAsync(inviter, Guid.CreateVersion7());
 
         using var client = AsPlayer(inviter);
-        var response = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns", new { action = 7 });
+        var response = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns", new { action = number });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         var error = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").EnumerateArray().Single();
         error.GetProperty("field").GetString().Should().Be("action");
-        error.GetProperty("code").GetString().Should().Be("Validation.Enum");
+        error.GetProperty("code").GetString().Should().Be("Request.InvalidJson");
     }
 
     [Test]

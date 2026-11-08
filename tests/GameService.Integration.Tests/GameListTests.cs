@@ -292,14 +292,12 @@ public sealed class GameListTests : GameWebAppTestBase
     [TestCase("inprogress")]
     [TestCase("Bogus")]
     [TestCase("Aborted")] // how a game ended is its end kind; its status is then Finished
+    [TestCase("1")] // a number that names a member
     public async Task MySessions_ShouldRefuseAStatusTheResponsesNeverSpell(string status)
     {
         using var client = AsPlayer(Guid.CreateVersion7());
 
-        var response = await client.GetAsync($"{MySessions}?status={status}");
-
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode").GetString().Should().Be("General.BadRequest");
+        (await ErrorAsync(client, $"{MySessions}?status={status}")).Should().Be(("status", "Validation.Enum"));
     }
 
     [Test]
