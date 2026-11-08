@@ -19,16 +19,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The platform request pipeline:** request validation runs in the shared `ValidationBehavior` (the local copy is gone), and the error middleware runs first, so a failure in authentication answers with a problem body, not an empty 500.
 - **The turn action is typed:** `action` in `POST /sessions/{id}/turns` is an enum (`EndTurn`, `Finish`, `Move`), so the contract and the OpenAPI schema name its values. An unknown name is a 400 on `action` from the binder (it was a hand-built 400 in the old error shape); a number the enum does not define is a 400 `Validation.Enum` on `action`.
 - **Consumer retries, configured** (`Messaging:Retry`: 1 s, 5 s, 15 s): the invite consumer retries a transient failure and consumes through the transactional inbox/outbox, so `GameSessionStarted` leaves only when the new session commits (it used to reach the broker before the commit).
+- **Redis is only a cache** (`Platform.Shared.*` **1.14.0**): while Redis is down a session is read from the database, and `/ready` reports Redis `degraded` with the service still ready. `/ready` also reports the outbox (`degraded` once an event has waited longer than `Messaging:Outbox:MaxAge`, 1 minute).
+- **The database schema is named in snake_case** — every table, column, key and index. `InitialCreate` was regenerated (reset the local database once).
+- **The admin routes use the platform's admin policy** (`PlatformPolicies.Admin`), not a policy name typed by hand.
+- **The service does not start without its settings** (`Platform.Shared.*` **1.17.0**): the `Auth` section (the identity provider's absolute address, the audience) and `RabbitMQ:Host` are required — a missing or invalid value stops the start with the key's name, instead of a silent fallback to `localhost` that would reject every token in production.
+- **The service starts only on the platform's database** (`Platform.Shared.*` **1.18.0**): UTF-8, collated by PostgreSQL's built-in `C.UTF-8` provider (PostgreSQL 17+) — otherwise it stops before its migrations, naming what differs. **Reset the local database's volume** (a cluster created with the image's default is collated by libc).
+- **Log levels come only from `Logging:LogLevel`** (`Platform.Shared.*` **1.16.0**): Serilog writes, it no longer filters (`Serilog:MinimumLevel` is gone); a command's end is logged at Information, a query's at Debug, a request slower than `SlowRequests:Threshold` (500 ms) as a Warning.
 
 ### Fixed
 
 - **One accepted invite could create two games.** A redelivered or re-published `InviteAccepted` created a second session for the same invite. The consumer now skips an invite that already has a session, and a unique index on the session's origin (`OriginType`, `OriginId`) refuses the second insert when two deliveries race. `InitialCreate` was regenerated (pre-release), so a local dev database must be reset once (`reset-dev-db.ps1 -Database game_service`).
 - **A crash at startup exited with code 0:** the startup failure was logged and swallowed, so an orchestrator saw a clean exit and would not restart the service. The failure is now rethrown and the process exits with an error.
 - **`/ready` answered 500 and checked nothing** (the health check service was never registered). It now checks the service's own dependencies — the database, Redis and the bus (`Platform.Shared.*` **1.13.0**): a failing database or Redis makes the service unready (503), a broker outage is reported `degraded` while the service stays ready (events wait in the outbox). `/health` still checks nothing.
+- **A database or Redis that was temporarily unreachable answered 500** (`General.Internal`); it now answers `503 General.ServiceUnavailable` with `Retry-After` (`Platform.Shared.*` **1.14.0**). A request the client aborted is no longer logged as an error, and a unique-index violation answers 409 `General.Conflict`, not 500.
 
 ### Dependencies
 
-- Bumped `Platform.Shared.*` to **1.10.0**, then **1.11.0**, then **1.13.0**; the integration tests use the new `Platform.Shared.Testing` (quiet test host).
+- Bumped `Platform.Shared.*` to **1.10.0**, then **1.11.0**, then **1.13.0**, then **1.18.1** (with `Platform.Shared.Validation`); the integration tests use the new `Platform.Shared.Testing` (quiet test host), the platform's images (PostgreSQL 18.3 created as the platform's, Redis 8.6) and an unreachable broker instead of the local one.
+- CI: the PR pipeline runs on `ubuntu-24.04` (pinned deliberately) with `actions/checkout@v7` and `actions/setup-dotnet@v6` (Node 24).
 
 ## [0.3.0] - 2026-10-27
 
