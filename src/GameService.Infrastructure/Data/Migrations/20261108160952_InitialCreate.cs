@@ -128,15 +128,14 @@ public partial class InitialCreate : Migration
                 turn_order = table.Column<int>(type: "integer", nullable: false),
                 standing = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                 rank = table.Column<int>(type: "integer", nullable: true),
-                score = table.Column<decimal>(type: "numeric(18,3)", precision: 18, scale: 3, nullable: true),
-                game_session_id1 = table.Column<Guid>(type: "uuid", nullable: false)
+                score = table.Column<decimal>(type: "numeric(18,3)", precision: 18, scale: 3, nullable: true)
             },
             constraints: table =>
             {
                 table.PrimaryKey("pk_game_session_players", x => x.id);
                 table.ForeignKey(
                     name: "fk_game_session_players_game_sessions_game_session_id",
-                    column: x => x.game_session_id1,
+                    column: x => x.game_session_id,
                     principalTable: "game_sessions",
                     principalColumn: "id",
                     onDelete: ReferentialAction.Cascade);
@@ -188,11 +187,6 @@ public partial class InitialCreate : Migration
             name: "ix_game_session_players_game_session_id",
             table: "game_session_players",
             column: "game_session_id");
-
-        migrationBuilder.CreateIndex(
-            name: "ix_game_session_players_game_session_id1",
-            table: "game_session_players",
-            column: "game_session_id1");
 
         migrationBuilder.CreateIndex(
             name: "ix_game_session_players_player_id",

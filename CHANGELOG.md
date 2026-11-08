@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A crash at startup exited with code 0:** the startup failure was logged and swallowed, so an orchestrator saw a clean exit and would not restart the service. The failure is now rethrown and the process exits with an error.
 - **`/ready` answered 500 and checked nothing** (the health check service was never registered). It now checks the service's own dependencies — the database, Redis and the bus (`Platform.Shared.*` **1.13.0**): a failing database or Redis makes the service unready (503), a broker outage is reported `degraded` while the service stays ready (events wait in the outbox). `/health` still checks nothing.
 - **A database or Redis that was temporarily unreachable answered 500** (`General.Internal`); it now answers `503 General.ServiceUnavailable` with `Retry-After` (`Platform.Shared.*` **1.14.0**). A request the client aborted is no longer logged as an error, and a unique-index violation answers 409 `General.Conflict`, not 500.
+- **A participant's row held its session's id twice.** The relationship was named by a string that matched no property, so EF added a second column (`game_session_id1`) with its own index: every insert paid for it, and nothing kept the two values equal. There is one column now. `InitialCreate` was regenerated (reset the local database once).
 
 ### Dependencies
 

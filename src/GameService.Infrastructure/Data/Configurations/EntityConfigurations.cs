@@ -35,7 +35,7 @@ public sealed class GameSessionConfiguration : IEntityTypeConfiguration<GameSess
         // One session per origin (one per accepted invite): the business key behind an idempotent consumer.
         // The consumer checks it first; this index refuses the second insert when two deliveries race.
         builder.HasIndex(x => new { x.OriginType, x.OriginId }).IsUnique();
-        builder.HasMany(x => x.Participants).WithOne().HasForeignKey("game_session_id").OnDelete(DeleteBehavior.Cascade);
+        builder.HasMany(x => x.Participants).WithOne().HasForeignKey(x => x.GameSessionId).OnDelete(DeleteBehavior.Cascade);
         builder.Ignore(x => x.TurnHistory);
         builder.Ignore(x => x.StateHistory);
         builder.Property<uint>("xmin").IsRowVersion().IsConcurrencyToken();
@@ -49,7 +49,7 @@ public sealed class GameSessionPlayerConfiguration : IEntityTypeConfiguration<Ga
         builder.ToTable("game_session_players");
         builder.HasKey(x => x.Id);
         builder.Property(x => x.Id).ValueGeneratedNever();
-        builder.Property(x => x.GameSessionId).IsRequired().HasColumnName("game_session_id");
+        builder.Property(x => x.GameSessionId).IsRequired();
         builder.Property(x => x.PlayerId).IsRequired();
         builder.Property(x => x.TurnOrder).IsRequired();
         builder.Property(x => x.Standing).IsRequired().HasConversion<string>().HasMaxLength(20);

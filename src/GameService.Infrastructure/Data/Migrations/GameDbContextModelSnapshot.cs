@@ -375,10 +375,6 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("turn_order");
 
-                    b.Property<Guid>("game_session_id")
-                        .HasColumnType("uuid")
-                        .HasColumnName("game_session_id");
-
                     b.HasKey("Id")
                         .HasName("pk_game_session_players");
 
@@ -388,14 +384,7 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
                     b.HasIndex("PlayerId")
                         .HasDatabaseName("ix_game_session_players_player_id");
 
-                    b.HasIndex("game_session_id")
-                        .HasDatabaseName("ix_game_session_players_game_session_id1");
-
-                    b.ToTable("game_session_players", null, t =>
-                        {
-                            t.Property("game_session_id")
-                                .HasColumnName("game_session_id1");
-                        });
+                    b.ToTable("game_session_players", (string)null);
                 });
 
             modelBuilder.Entity("TurnBasedGame.GameService.Domain.Entities.SessionStateHistory", b =>
@@ -523,7 +512,7 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
                 {
                     b.HasOne("TurnBasedGame.GameService.Domain.Entities.GameSession", null)
                         .WithMany("Participants")
-                        .HasForeignKey("game_session_id")
+                        .HasForeignKey("GameSessionId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_game_session_players_game_sessions_game_session_id");
