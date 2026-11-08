@@ -36,7 +36,9 @@ public abstract class GameWebAppTestBase
             builder.UseEnvironment("Testing");
             builder.UseSetting("ConnectionStrings:Default", SharedTestInfrastructure.ConnectionString);
             builder.UseSetting("ConnectionStrings:redis", SharedTestInfrastructure.RedisConnectionString);
-            builder.UseSetting("RabbitMQ:Host", "localhost");
+            // No broker here, and never the local one (a running Aspire stack has RabbitMQ on localhost: the test host
+            // would join the dev service's exchanges and deliver its own outbox there).
+            builder.UseSetting("RabbitMQ:Host", TestBroker.UnreachableHost);
 
             // No broker runs here, so the bus's connection retries are expected noise.
             builder.ConfigureLogging(logging => logging.AddPlatformTestLogging("MassTransit"));
