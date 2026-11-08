@@ -1,4 +1,5 @@
 using NUnit.Framework;
+using Platform.Shared.Testing;
 using Testcontainers.PostgreSql;
 using Testcontainers.Redis;
 
@@ -24,12 +25,13 @@ public sealed class SharedTestInfrastructure
     [OneTimeSetUp]
     public async Task OneTimeSetUp()
     {
-        _postgres = new PostgreSqlBuilder("postgres:16-alpine")
+        // The platform's own images and UTF-8 databases (Platform.Shared.Testing), the versions the local stack runs.
+        _postgres = TestPostgres.Builder()
             .WithDatabase("game_service")
             .WithUsername("game_service_user")
             .WithPassword("test")
             .Build();
-        _redis = new RedisBuilder("redis:7-alpine").Build();
+        _redis = new RedisBuilder(TestImages.Redis).Build();
 
         await Task.WhenAll(_postgres.StartAsync(), _redis.StartAsync());
         ConnectionString = _postgres.GetConnectionString();

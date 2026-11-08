@@ -31,10 +31,7 @@ try
     // Shared Redis for read-through game-session caching (IPlatformCache) + eviction collector.
     builder.Services.AddPlatformRedis(builder.Configuration);
 
-    builder.Services.AddPlatformSecurity(
-        builder.Configuration["Auth:Authority"] ?? "http://localhost:5100",
-        builder.Configuration["Auth:Audience"] ?? "turn-based-game-platform",
-        builder.Configuration.GetValue<bool>("Auth:RequireHttpsMetadata"));
+    builder.Services.AddPlatformSecurity(builder.Configuration);
 
     builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(MakeTurnCommand).Assembly));
     builder.Services.AddValidatorsFromAssembly(typeof(MakeTurnCommand).Assembly);

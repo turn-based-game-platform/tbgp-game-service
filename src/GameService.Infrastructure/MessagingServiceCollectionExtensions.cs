@@ -14,16 +14,15 @@ public static class MessagingServiceCollectionExtensions
     /// <summary>
     /// Configures MassTransit with RabbitMQ and the EF Core transactional outbox
     /// (Bus Outbox). Publishes session events via <c>IPublishEndpoint</c> (routed by
-    /// message type) and consumes <c>InviteAcceptedEvent</c> to create a GameSession.
+    /// message type) and consumes <c>InviteAcceptedEvent</c> to create a GameSession. The broker is
+    /// <c>RabbitMQ:Host</c>, required.
     /// </summary>
     public static IServiceCollection AddGameMessaging(
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var rabbitMqHost = configuration["RabbitMQ:Host"] ?? "localhost";
-
         services.AddPlatformMassTransit<GameDbContext>(
-            rabbitMqHost,
+            configuration,
             cfg => cfg.AddConsumer<InviteAcceptedConsumer>());
 
         return services;
