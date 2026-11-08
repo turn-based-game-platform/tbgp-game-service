@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using Platform.Shared.Caching;
 using Platform.Shared.Kernel.Paging;
@@ -60,7 +61,7 @@ public sealed class GameSessionCacheTests
         var cache = new InMemoryPlatformCache();
         var collector = new CacheEvictionCollector(cache);
         var read = new GetSessionQueryHandler(repo, new StubRegistry(), cache);
-        var makeTurn = new MakeTurnCommandHandler(repo, new StubRegistry(), collector);
+        var makeTurn = new MakeTurnCommandHandler(repo, new StubRegistry(), collector, NullLogger<MakeTurnCommandHandler>.Instance);
 
         await read.Handle(new GetSessionQuery(session.Id, inviter), default);                   // caches
 

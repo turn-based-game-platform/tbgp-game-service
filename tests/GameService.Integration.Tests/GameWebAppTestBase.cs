@@ -57,8 +57,15 @@ public abstract class GameWebAppTestBase
                     options.DefaultChallengeScheme = TestAuthHandler.SchemeName;
                     options.DefaultForbidScheme = TestAuthHandler.SchemeName;
                 });
+
+                ConfigureTestServices(services);
             });
         });
+    }
+
+    /// <summary>Adds or replaces services of the real app for one fixture. Runs after the harness's own.</summary>
+    protected virtual void ConfigureTestServices(IServiceCollection services)
+    {
     }
 
     [OneTimeTearDown]

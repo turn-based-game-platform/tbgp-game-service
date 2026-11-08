@@ -27,6 +27,7 @@
     <PackageReference Include="Platform.Shared.Testing" />
     <PackageReference Include="MassTransit.TestFramework" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.Testing" />
     <PackageReference Include="MediatR" />
   </ItemGroup>
 

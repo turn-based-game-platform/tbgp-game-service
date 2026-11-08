@@ -210,7 +210,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
     private static JsonElement J<T>(T value) => JsonSerializer.SerializeToElement(value, Json);
 
     // A valid classic 10x10 fleet (1x4, 2x3, 3x2, 4x1), non-touching, on rows 0/2/4 — built from the contract.
-    private static BattleshipSetup Fleet() => new(new List<IReadOnlyList<CellCoord>>
+    internal static BattleshipSetup Fleet() => new(new List<IReadOnlyList<CellCoord>>
     {
         new[] { new CellCoord(0, 0), new CellCoord(0, 1), new CellCoord(0, 2), new CellCoord(0, 3) },
         new[] { new CellCoord(0, 5), new CellCoord(0, 6), new CellCoord(0, 7) },

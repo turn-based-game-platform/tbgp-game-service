@@ -1,6 +1,8 @@
 using System.Text.Json;
 using MassTransit;
+using Microsoft.Extensions.Logging;
 using TurnBasedGame.Contracts.ChatService;
+using TurnBasedGame.GameService.Application.Logging;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Games;
 using TurnBasedGame.GameService.Domain.Repositories;
@@ -16,7 +18,8 @@ namespace TurnBasedGame.GameService.Application.Consumers;
 /// </summary>
 public sealed class InviteAcceptedConsumer(
     IGameSessionRepository sessionRepo,
-    IGameProcessorRegistry processorRegistry) : IConsumer<InviteAcceptedEvent>
+    IGameProcessorRegistry processorRegistry,
+    ILogger<InviteAcceptedConsumer> logger) : IConsumer<InviteAcceptedEvent>
 {
     public async Task Consume(ConsumeContext<InviteAcceptedEvent> context)
     {
@@ -38,6 +41,12 @@ public sealed class InviteAcceptedConsumer(
 
         await sessionRepo.AddAsync(session, context.CancellationToken);
         await sessionRepo.SaveChangesAsync(context.CancellationToken);
+
+        // A game with a setup phase starts later, when the last player's setup arrives.
+        if (session.Status == GameSessionStatus.InProgress)
+        {
+            GameLog.GameStarted(logger, session.Id, session.GameType);
+        }
     }
 
     /// <summary>
