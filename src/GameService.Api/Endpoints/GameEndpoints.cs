@@ -1,5 +1,8 @@
+using System.Diagnostics;
 using System.Text.Json;
 using MediatR;
+using Microsoft.AspNetCore.Mvc;
+using Platform.Shared.Kernel.Paging;
 using Platform.Shared.Kernel.Primitives;
 using Platform.Shared.Security;
 using Platform.Shared.Web;
@@ -13,6 +16,7 @@ using TurnBasedGame.GameService.Application.Queries.GetMySessions;
 using TurnBasedGame.GameService.Application.Queries.GetSession;
 using TurnBasedGame.GameService.Application.Queries.GetSessionHistory;
 using TurnBasedGame.GameService.Domain.Entities;
+using TurnBasedGame.GameService.Domain.Games;
 
 namespace TurnBasedGame.GameService.Api.Endpoints;
 
@@ -27,23 +31,27 @@ public static class GameEndpoints
         group.MapPost("/{id:guid}/setup", SubmitSetup).RequireAuthorization();
         group.MapPost("/{id:guid}/turns", MakeTurn).RequireAuthorization();
 
-        app.MapGet("/admin/sessions", GetAdminSessions).RequireAuthorization("platform.admin");
-        app.MapGet("/admin/sessions/{id:guid}/history", GetSessionHistory).RequireAuthorization("platform.admin");
-        app.MapPost("/admin/sessions/{id:guid}/force-finish", ForceFinish).RequireAuthorization("platform.admin");
-        app.MapPost("/admin/sessions/{id:guid}/rollback", Rollback).RequireAuthorization("platform.admin");
+        app.MapGet("/admin/sessions", GetAdminSessions).RequireAuthorization(PlatformPolicies.Admin);
+        app.MapGet("/admin/sessions/{id:guid}/history", GetSessionHistory).RequireAuthorization(PlatformPolicies.Admin);
+        app.MapPost("/admin/sessions/{id:guid}/force-finish", ForceFinish).RequireAuthorization(PlatformPolicies.Admin);
+        app.MapPost("/admin/sessions/{id:guid}/rollback", Rollback).RequireAuthorization(PlatformPolicies.Admin);
 
         return app;
     }
 
-    private static async Task<IResult> GetMySessions(IMediator mediator, IUserContext userContext, CancellationToken ct)
+    // A player's games: a cursor feed, newest first, each game in the caller's own view.
+    private static async Task<IResult> GetMySessions(
+        IMediator mediator, IUserContext userContext, CancellationToken ct,
+        [FromQuery] int limit = ListLimits.DefaultLimit, [FromQuery] string? before = null, [FromQuery] string? after = null,
+        [FromQuery] string? sort = null, [FromQuery] EnumName<GameSessionStatus>? status = null, [FromQuery] string? gameType = null)
     {
         if (!Guid.TryParse(userContext.UserId, out var userId))
         {
             return Results.Unauthorized();
         }
 
-        var result = await mediator.Send(new GetMySessionsQuery(userId), ct);
-        return Results.Ok(result);
+        var page = new CursorPageRequest(limit, before, after, sort);
+        return Results.Ok(await mediator.Send(new GetMySessionsQuery(userId, page, status?.Value, gameType), ct));
     }
 
     private static async Task<IResult> GetSession(Guid id, IMediator mediator, IUserContext userContext, CancellationToken ct)
@@ -76,47 +84,50 @@ public static class GameEndpoints
             return Results.Unauthorized();
         }
 
+        // Anything but a named action fails binding (a 400 naming "action"); only the compiler still asks for the last arm.
         var action = request.Action switch
         {
-            "EndTurn" => TurnAction.EndTurn,
-            "Finish" => TurnAction.Finish,
-            "Move" => TurnAction.Move(request.Payload),
-            _ => null
+            TurnActionKind.EndTurn => TurnAction.EndTurn,
+            TurnActionKind.Finish => TurnAction.Finish,
+            TurnActionKind.Move => TurnAction.Move(request.Payload),
+            _ => throw new UnreachableException()
         };
-
-        if (action is null)
-        {
-            // An unknown action value is a malformed request field (400), not a domain-rule violation.
-            // ProblemDetails shape (errors + errorCode) keeps it consistent with the other error paths.
-            return Results.ValidationProblem(
-                new Dictionary<string, string[]> { ["action"] = ["Action must be 'EndTurn', 'Finish' or 'Move'."] },
-                extensions: new Dictionary<string, object?> { ["errorCode"] = "General.Validation" });
-        }
 
         var result = await mediator.Send(new MakeTurnCommand(id, userId, action), ct);
         return result.ToProblem(http);
     }
 
-    private static async Task<IResult> GetAdminSessions(IMediator mediator, CancellationToken ct)
+    // The admin registry: every session, newest first unless another order is named.
+    private static async Task<IResult> GetAdminSessions(
+        IMediator mediator, CancellationToken ct,
+        [FromQuery] EnumName<GameSessionStatus>? status = null, [FromQuery] string? gameType = null, [FromQuery] string? sort = null,
+        [FromQuery] int page = 1, [FromQuery] int pageSize = ListLimits.DefaultPageSize)
     {
-        var result = await mediator.Send(new GetAdminSessionsQuery(), ct);
-        return Results.Ok(result);
+        var result = await mediator.Send(new GetAdminSessionsQuery(new OffsetPageRequest(page, pageSize, sort), status?.Value, gameType), ct);
+        return Results.Ok(PageResult<GameSessionDto>.Create(result.Items, result.TotalItems, page, pageSize));
     }
 
-    private static async Task<IResult> GetSessionHistory(Guid id, IMediator mediator, CancellationToken ct)
+    // A session's history: its turns as a cursor feed by step, and its status transitions (few, and bounded).
+    private static async Task<IResult> GetSessionHistory(
+        Guid id, IMediator mediator, CancellationToken ct,
+        [FromQuery] int limit = ListLimits.DefaultLimit, [FromQuery] string? before = null, [FromQuery] string? after = null,
+        [FromQuery] string? sort = null)
     {
-        var (turns, states) = await mediator.Send(new GetSessionHistoryQuery(id), ct);
+        var (turns, states) = await mediator.Send(new GetSessionHistoryQuery(id, new CursorPageRequest(limit, before, after, sort)), ct);
         return Results.Ok(new { turns, states });
     }
 
-    private static async Task<IResult> ForceFinish(Guid id, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
+    private static async Task<IResult> ForceFinish(
+        Guid id, ForceFinishRequest? request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
         if (!Guid.TryParse(userContext.UserId, out var adminId))
         {
             return Results.Unauthorized();
         }
 
-        var result = await mediator.Send(new ForceFinishCommand(id, adminId), ct);
+        // No body ends the game without a result (aborted); a body carries the admin's verdict.
+        var cmd = new ForceFinishCommand(id, adminId, request?.EndKind ?? GameEndKind.Aborted, request?.WinnerId);
+        var result = await mediator.Send(cmd, ct);
         return result.ToProblem(http);
     }
 
@@ -128,8 +139,22 @@ public static class GameEndpoints
 }
 
 /// <summary>A turn: <c>Action</c> is EndTurn / Finish / Move; <c>Payload</c> is the game's move contract as a JSON object.</summary>
-public sealed record MakeTurnRequest(string Action, JsonElement? Payload = null);
+public sealed record MakeTurnRequest(TurnActionKind Action, JsonElement? Payload = null);
+
+/// <summary>What a turn does — typed, so the contract (and the OpenAPI schema the frontend is generated from) names the values.</summary>
+public enum TurnActionKind
+{
+    EndTurn,
+    Finish,
+    Move
+}
 
 /// <summary>A setup submission: <c>Setup</c> is the game's setup contract (e.g. the Battleship fleet) as a JSON object.</summary>
 public sealed record SubmitSetupRequest(JsonElement? Setup);
 public sealed record RollbackRequest(int TargetStepNumber);
+
+/// <summary>
+/// An admin's verdict on a game they end: <c>EndKind</c> Aborted (no result — also what an empty body means),
+/// Draw, or Decided with the <c>WinnerId</c> awarded the win.
+/// </summary>
+public sealed record ForceFinishRequest(GameEndKind? EndKind = null, Guid? WinnerId = null);

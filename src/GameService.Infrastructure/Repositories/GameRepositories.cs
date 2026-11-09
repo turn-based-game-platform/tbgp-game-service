@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Platform.Shared.Infrastructure.Persistence;
+using Platform.Shared.Kernel.Paging;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Repositories;
 using TurnBasedGame.GameService.Infrastructure.Data;
@@ -27,21 +29,21 @@ public sealed class GameSessionRepository(GameDbContext context) : IGameSessionR
         return session;
     }
 
-    public async Task<List<GameSession>> GetByParticipantIdAsync(Guid playerId, CancellationToken ct = default)
-        => await context.GameSessions
-            .AsNoTracking()
-            .Include(s => s.Participants)
-            .Where(s => s.Participants.Any(p => p.PlayerId == playerId))
-            .OrderByDescending(s => s.CreatedAtUtc)
-            .ToListAsync(ct);
+    public async Task<CursorPage<GameSession>> GetPageByParticipantAsync(
+        Guid playerId, CursorPageRequest page, GameSessionStatus? status = null, string? gameType = null, CancellationToken ct = default)
+    {
+        var seats = await GameListQueries.MySeatsFeed(context, playerId, status, gameType).ToCursorPageAsync(GameListQueries.MySeats, page, ct);
+        var ids = seats.Items.Select(seat => seat.GameSessionId).ToList();
+        var sessions = await GameListQueries.SessionsByIds(context, ids).ToDictionaryAsync(session => session.Id, ct);
+        return seats.Map(seat => sessions[seat.GameSessionId]);
+    }
 
-    public async Task<List<GameSession>> GetActiveAsync(CancellationToken ct = default)
-        => await context.GameSessions
-            .AsNoTracking()
-            .Include(s => s.Participants)
-            .Where(s => s.Status == GameSessionStatus.InProgress)
-            .OrderByDescending(s => s.CreatedAtUtc)
-            .ToListAsync(ct);
+    public Task<OffsetPage<GameSession>> GetRegistryPageAsync(
+        OffsetPageRequest page, GameSessionStatus? status = null, string? gameType = null, CancellationToken ct = default)
+        => GameListQueries.AdminRegistry(context, status, gameType).ToOffsetPageAsync(GameListQueries.AdminSessions, page, ct);
+
+    public async Task<bool> ExistsForOriginAsync(GameSessionOriginType originType, Guid originId, CancellationToken ct = default)
+        => await context.GameSessions.AnyAsync(s => s.OriginType == originType && s.OriginId == originId, ct);
 
     public async Task AddAsync(GameSession session, CancellationToken ct = default)
         => await context.GameSessions.AddAsync(session, ct);
@@ -52,17 +54,14 @@ public sealed class GameSessionRepository(GameDbContext context) : IGameSessionR
 
 public sealed class TurnHistoryRepository(GameDbContext context) : ITurnHistoryRepository
 {
-    public async Task<List<TurnHistory>> GetBySessionIdAsync(Guid sessionId, CancellationToken ct = default)
-        => await context.TurnHistory
-            .AsNoTracking()
-            .Where(t => t.GameSessionId == sessionId)
-            .OrderBy(t => t.StepNumber)
-            .ToListAsync(ct);
+    public Task<CursorPage<TurnHistory>> GetPageBySessionIdAsync(Guid sessionId, CursorPageRequest page, CancellationToken ct = default)
+        => GameListQueries.TurnFeed(context, sessionId).ToCursorPageAsync(GameListQueries.Turns, page, ct);
 
     public async Task<List<SessionStateHistory>> GetStateHistoryBySessionIdAsync(Guid sessionId, CancellationToken ct = default)
         => await context.SessionStateHistory
             .AsNoTracking()
             .Where(s => s.GameSessionId == sessionId)
-            .OrderBy(s => s.StepNumber)
+            .OrderByDescending(s => s.Id)
+            .Take(GameLists.StateHistoryLimit)
             .ToListAsync(ct);
 }

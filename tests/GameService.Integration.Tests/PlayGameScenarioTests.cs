@@ -8,6 +8,7 @@ using Platform.Shared.Caching;
 using Platform.Shared.Infrastructure;
 using Platform.Shared.Kernel.Abstractions;
 using Platform.Shared.Kernel.Primitives;
+using Platform.Shared.Testing;
 using Platform.Shared.Web;
 using TurnBasedGame.GameService.Application.Commands.ForceFinish;
 using TurnBasedGame.GameService.Application.Commands.MakeTurn;
@@ -45,7 +46,7 @@ public sealed class PlayGameScenarioTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddPlatformJson();
         services.AddGameInfrastructure(configuration);
-        services.AddPlatformRedis(configuration);
+        services.AddPlatformRedisCache(configuration);
         services.AddScoped<ICurrentUserProvider, TestCurrentUserProvider>();
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(MakeTurnCommand).Assembly));
         services.AddPlatformBehaviors(withCacheInvalidation: true);
@@ -69,6 +70,7 @@ public sealed class PlayGameScenarioTests
     [Test]
     public async Task PlayFullGame_ShouldSwitchTurns_AndFinish()
     {
+        TestLog.Arrange("a fresh stub-game session for two players");
         var scope = _provider.CreateScope();
         var repo = scope.ServiceProvider.GetRequiredService<IGameSessionRepository>();
         var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
@@ -82,6 +84,7 @@ public sealed class PlayGameScenarioTests
         await repo.AddAsync(session, CancellationToken.None);
         await db.SaveChangesAsync();
 
+        TestLog.Act("inviter ends turn, invitee ends turn, inviter finishes");
         // Inviter makes the first turn (EndTurn) → invitee's turn.
         var turn1 = await mediator.Send(new MakeTurnCommand(session.Id, inviterId, TurnAction.EndTurn));
         turn1.IsSuccess.Should().BeTrue();
@@ -94,6 +97,7 @@ public sealed class PlayGameScenarioTests
         var finish = await mediator.Send(new MakeTurnCommand(session.Id, inviterId, TurnAction.Finish));
         finish.IsSuccess.Should().BeTrue();
 
+        TestLog.Assert("the session is Finished at step 3, with both journals persisted");
         // Verify persisted state.
         var dto = await mediator.Send(new GetSessionQuery(session.Id, inviterId));
         dto.Should().NotBeNull();

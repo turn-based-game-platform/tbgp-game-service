@@ -5,7 +5,7 @@ Turn-based game session orchestrator for the Turn-Based Game Platform. Owns the 
 ## Stack
 - .NET 10, C# 14
 - ASP.NET Core Minimal APIs
-- EF Core 10 + Npgsql (PostgreSQL 16+), xmin concurrency
+- EF Core 10 + Npgsql (PostgreSQL 18; 17 at least), xmin concurrency
 - MassTransit 8.3 + RabbitMQ (Transactional Outbox)
 - MediatR 12.4 (CQRS), FluentValidation
 - Serilog + OpenTelemetry
@@ -26,13 +26,14 @@ dotnet run --project src/GameService.Api
 ## Endpoints
 | Method | Route | Purpose |
 |---|---|---|
-| GET | /sessions/mine | My sessions (each with my per-player view) |
+| GET | /sessions/mine | My sessions, a feed by cursor (each with my per-player view) |
 | GET | /sessions/{id} | Session details — my per-player view |
 | POST | /sessions/{id}/setup | Submit my setup (games with a setup phase): `{ "setup": { … } }` — a JSON object |
 | POST | /sessions/{id}/turns | Make a turn: `{ "action": "EndTurn"\|"Finish"\|"Move", "payload"?: { … } }` — the payload is a JSON object |
-| GET | /admin/sessions | All active sessions (admin) |
-| GET | /admin/sessions/{id}/history | Turn/state history (admin) |
-| POST | /admin/sessions/{id}/force-finish | Force-finish (admin) |
+| GET | /admin/sessions | The registry of every session, by page (admin) |
+| GET | /admin/sessions/{id}/history | Turn history by cursor and status transitions (admin) |
+| POST | /admin/sessions/{id}/force-finish | Force-finish (admin), with an optional verdict `{ endKind, winnerId }` |
 | POST | /admin/sessions/{id}/rollback | Rollback to step (admin) |
 | GET | /health | Liveness |
 | GET | /ready | Readiness |
+| GET | /version | Build metadata |

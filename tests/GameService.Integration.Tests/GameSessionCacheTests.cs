@@ -1,6 +1,8 @@
 using FluentAssertions;
+using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using Platform.Shared.Caching;
+using Platform.Shared.Kernel.Paging;
 using TurnBasedGame.GameService.Application.Commands.MakeTurn;
 using TurnBasedGame.GameService.Application.Queries.GetSession;
 using TurnBasedGame.GameService.Domain.Entities;
@@ -59,7 +61,7 @@ public sealed class GameSessionCacheTests
         var cache = new InMemoryPlatformCache();
         var collector = new CacheEvictionCollector(cache);
         var read = new GetSessionQueryHandler(repo, new StubRegistry(), cache);
-        var makeTurn = new MakeTurnCommandHandler(repo, new StubRegistry(), collector);
+        var makeTurn = new MakeTurnCommandHandler(repo, new StubRegistry(), collector, NullLogger<MakeTurnCommandHandler>.Instance);
 
         await read.Handle(new GetSessionQuery(session.Id, inviter), default);                   // caches
 
@@ -83,11 +85,16 @@ public sealed class GameSessionCacheTests
 
         public Task<GameSession?> GetByIdWithJournalAsync(Guid id, CancellationToken ct = default) => GetByIdAsync(id, ct);
 
-        public Task<List<GameSession>> GetByParticipantIdAsync(Guid playerId, CancellationToken ct = default)
-            => Task.FromResult(new List<GameSession> { session });
+        public Task<CursorPage<GameSession>> GetPageByParticipantAsync(
+            Guid playerId, CursorPageRequest page, GameSessionStatus? status = null, string? gameType = null, CancellationToken ct = default)
+            => Task.FromResult(new CursorPage<GameSession>([session], null, false));
 
-        public Task<List<GameSession>> GetActiveAsync(CancellationToken ct = default)
-            => Task.FromResult(new List<GameSession> { session });
+        public Task<OffsetPage<GameSession>> GetRegistryPageAsync(
+            OffsetPageRequest page, GameSessionStatus? status = null, string? gameType = null, CancellationToken ct = default)
+            => Task.FromResult(new OffsetPage<GameSession>([session], 1));
+
+        public Task<bool> ExistsForOriginAsync(GameSessionOriginType originType, Guid originId, CancellationToken ct = default)
+            => Task.FromResult(session.OriginType == originType && session.OriginId == originId);
 
         public Task AddAsync(GameSession toAdd, CancellationToken ct = default) => Task.CompletedTask;
 

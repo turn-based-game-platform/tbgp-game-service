@@ -1,7 +1,9 @@
 using MediatR;
+using Microsoft.Extensions.Logging;
 using Platform.Shared.Caching;
 using Platform.Shared.Kernel.Primitives;
 using TurnBasedGame.GameService.Application.Caching;
+using TurnBasedGame.GameService.Application.Logging;
 using TurnBasedGame.GameService.Domain.Errors;
 using TurnBasedGame.GameService.Domain.Games;
 using TurnBasedGame.GameService.Domain.Repositories;
@@ -11,7 +13,8 @@ namespace TurnBasedGame.GameService.Application.Commands.Rollback;
 public sealed class RollbackCommandHandler(
     IGameSessionRepository sessionRepo,
     IGameProcessorRegistry processorRegistry,
-    ICacheEvictionCollector cacheEviction)
+    ICacheEvictionCollector cacheEviction,
+    ILogger<RollbackCommandHandler> logger)
     : IRequestHandler<RollbackCommand, Result>
 {
     public async Task<Result> Handle(RollbackCommand cmd, CancellationToken ct)
@@ -28,6 +31,7 @@ public sealed class RollbackCommandHandler(
         if (result.IsSuccess)
         {
             cacheEviction.Evict(GameSessionCacheKeys.ById(cmd.SessionId));
+            GameLog.GameRolledBack(logger, session.Id, cmd.TargetStepNumber);
         }
 
         return result;

@@ -62,6 +62,25 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         var response = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns", new { action = "Bogus" });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var error = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").EnumerateArray().Single();
+        error.GetProperty("field").GetString().Should().Be("action", "the typed field names itself when it fails to bind");
+        error.GetProperty("code").GetString().Should().Be("Request.InvalidJson");
+    }
+
+    [TestCase(1)] // a number that names a member
+    [TestCase(7)] // a number that names none
+    public async Task MakeTurn_ActionAsANumber_Returns400_OnTheActionField(int number)
+    {
+        var inviter = Guid.CreateVersion7();
+        var session = await SeedSessionAsync(inviter, Guid.CreateVersion7());
+
+        using var client = AsPlayer(inviter);
+        var response = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns", new { action = number });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var error = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").EnumerateArray().Single();
+        error.GetProperty("field").GetString().Should().Be("action");
+        error.GetProperty("code").GetString().Should().Be("Request.InvalidJson");
     }
 
     [Test]
@@ -153,7 +172,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         using var asB = AsPlayer(b);
         var listing = await asB.GetFromJsonAsync<JsonElement>("/sessions/mine");
 
-        var board = listing.EnumerateArray().Single(s => s.GetProperty("id").GetGuid() == session.Id).GetProperty("boardState");
+        var board = listing.GetProperty("items").EnumerateArray().Single(s => s.GetProperty("id").GetGuid() == session.Id).GetProperty("boardState");
         board.GetRawText().Should().NotContain("ships", "A's fleet is hidden from B in the listing too");
         board.Deserialize<BattleshipView>(Json)!.You.Should().BeNull("B has not placed a fleet");
     }
@@ -192,7 +211,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
     private static JsonElement J<T>(T value) => JsonSerializer.SerializeToElement(value, Json);
 
     // A valid classic 10x10 fleet (1x4, 2x3, 3x2, 4x1), non-touching, on rows 0/2/4 — built from the contract.
-    private static BattleshipSetup Fleet() => new(new List<IReadOnlyList<CellCoord>>
+    internal static BattleshipSetup Fleet() => new(new List<IReadOnlyList<CellCoord>>
     {
         new[] { new CellCoord(0, 0), new CellCoord(0, 1), new CellCoord(0, 2), new CellCoord(0, 3) },
         new[] { new CellCoord(0, 5), new CellCoord(0, 6), new CellCoord(0, 7) },

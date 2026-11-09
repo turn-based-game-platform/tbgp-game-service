@@ -33,5 +33,9 @@ public static class DomainErrors
         public static Error InvalidTargetStep(Guid sessionId, int targetStepNumber) =>
             new("GameSession.InvalidTargetStep", $"Cannot rollback session '{sessionId}' to step {targetStepNumber}.",
                 new Dictionary<string, object> { ["sessionId"] = sessionId, ["targetStepNumber"] = targetStepNumber }, DomainErrorKind.Validation);
+
+        public static Error InvalidOutcome(Guid sessionId) =>
+            new("GameSession.InvalidOutcome", $"The outcome for session '{sessionId}' must name each participant exactly once.",
+                new Dictionary<string, object> { ["sessionId"] = sessionId }, DomainErrorKind.Validation);
     }
 }
