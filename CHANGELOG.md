@@ -44,7 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Dependencies
 
-- Bumped `Platform.Shared.*` to **1.10.0**, then **1.11.0**, then **1.13.0**, then **1.18.1** (with `Platform.Shared.Validation`), then **1.19.0**, then **1.20.0**; the integration tests use the new `Platform.Shared.Testing` (quiet test host), the platform's images (PostgreSQL 18.3 created as the platform's, Redis 8.6) and an unreachable broker instead of the local one; they read the business log lines with `Microsoft.Extensions.Diagnostics.Testing` **10.11.0**.
+- Bumped `Platform.Shared.*` to **1.10.0**, then **1.11.0**, then **1.13.0**, then **1.18.1** (with `Platform.Shared.Validation`), then **1.19.0**, then **1.20.0**, then **1.21.0** (a rejection is logged without a stack); the integration tests use the new `Platform.Shared.Testing` (quiet test host), the platform's images (PostgreSQL 18.3 created as the platform's, Redis 8.6) and an unreachable broker instead of the local one; they read the business log lines with `Microsoft.Extensions.Diagnostics.Testing` **10.11.0**.
 - CI: the PR pipeline runs on `ubuntu-24.04` (pinned deliberately) with `actions/checkout@v7` and `actions/setup-dotnet@v6` (Node 24).
 
 ## [0.3.0] - 2026-10-27
