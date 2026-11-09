@@ -32,7 +32,8 @@ dotnet run --project src/GameService.Api
 | POST | /sessions/{id}/turns | Make a turn: `{ "action": "EndTurn"\|"Finish"\|"Move", "payload"?: { … } }` — the payload is a JSON object |
 | GET | /admin/sessions | The registry of every session, by page (admin) |
 | GET | /admin/sessions/{id}/history | Turn history by cursor and status transitions (admin) |
-| POST | /admin/sessions/{id}/force-finish | Force-finish (admin) |
+| POST | /admin/sessions/{id}/force-finish | Force-finish (admin), with an optional verdict `{ endKind, winnerId }` |
 | POST | /admin/sessions/{id}/rollback | Rollback to step (admin) |
 | GET | /health | Liveness |
 | GET | /ready | Readiness |
+| GET | /version | Build metadata |
