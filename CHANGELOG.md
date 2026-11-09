@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-09
+
 ### Added
 
 - **An admin ends a game with a verdict.** `POST /admin/sessions/{id}/force-finish` takes an optional body `{ endKind, winnerId }`: no body (or `Aborted`) ends the game without a result as before, `Draw` ends it equal (everyone `Drew`, reason `AdminDraw`), `Decided` awards the win to `winnerId` (the others `Lost`, reason `AdminAward`). An inconsistent verdict is a 400 on `winnerId` (a decided game without a winner, a winner on a draw or an abort), an unknown `endKind` a 400 on `endKind`.
