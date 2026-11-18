@@ -16,10 +16,7 @@ public static class ServiceCollectionExtensions
 {
     public static IServiceCollection AddGameInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        var connectionString = configuration.GetConnectionString("Default")
-            ?? throw new InvalidOperationException("Connection string 'Default' is required.");
-
-        services.AddPlatformDbContext<GameDbContext>(connectionString);
+        services.AddPlatformDbContext<GameDbContext>(configuration);
         services.AddPlatformInfrastructure();
         services.AddScoped<IDomainEventMapper, GameDomainEventMapper>();
         services.AddScoped<IStateHistoryWriter, GameStateHistoryWriter>();
