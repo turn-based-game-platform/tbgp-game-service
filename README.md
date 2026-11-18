@@ -16,6 +16,18 @@ Turn-based game session orchestrator for the Turn-Based Game Platform. Owns the 
 - **Server-authoritative:** per-player views (`GetPlayerView` — hidden info stripped server-side), a generic `RequiresSetup`/`ApplySetup` setup phase, an explicit `GameOutcome` (Decided / Draw / Aborted + per-player Standing / Rank / Score), and typed per-game wire contracts (`Config` / `Setup` / `Move` / `View` + shared `CellCoord`). Config, setup, move, board and view cross every boundary as structured JSON (`JsonElement`) under the platform JSON policy. Errors follow the platform typed contract (RFC 7807 `ProblemDetails` with `errorCode` / `params` / `traceId`).
 - **Realtime per-player push:** the start, every turn and an admin rollback publish an event carrying each participant's own view; the Notification Service routes each view to that player.
 
+## Settings
+`appsettings.json` holds only the service's behaviour — the log levels, the retry ladder of the bus, the token audience, the console log — and is the same everywhere. A deployment's environment comes from its environment file, `/run/secrets/environment.json`, a JSON file shaped like `appsettings.json` and read over it (required in Production); the local stack gives the same keys as environment variables. A missing or invalid value stops the start, naming the key.
+
+| Key | What |
+|---|---|
+| `ConnectionStrings:Default` | The service's PostgreSQL database |
+| `ConnectionStrings:redis` | Redis — the session cache |
+| `RabbitMQ:Host` | The broker: a host name, or an AMQP address with its credentials |
+| `Auth:Authority` | The identity provider: https, or plain http only when it is local |
+| `Serilog:WriteTo:Seq:Name`, `Serilog:WriteTo:Seq:Args:serverUrl` | The Seq sink (`Seq`) and its address — required in Production |
+| `ForwardedHeaders:KnownNetworks`, `ForwardedHeaders:KnownProxies` | The edge proxies whose `X-Forwarded-*` headers are trusted — optional, none by default |
+
 ## Build & Run
 ```bash
 dotnet build GameService.sln
