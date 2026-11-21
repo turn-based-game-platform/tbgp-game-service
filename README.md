@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/mark-dark.svg">
+    <img alt="" src=".github/assets/mark-light.svg" width="96" height="96">
+  </picture>
+</p>
+
 # tbgp-game-service
 
 Turn-based game session orchestrator for the Turn-Based Game Platform. Owns the `GameSession` stateful process with a pluggable game-processor architecture.
