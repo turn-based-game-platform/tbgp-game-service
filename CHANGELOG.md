@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-20
+
+### Added
+
+- The service image: a two-stage `Dockerfile` — built in the .NET SDK image, run on the chiseled ASP.NET Core 10.0.15
+  runtime (no shell, a non-root user), both base images pinned by digest; the package-feed token is a BuildKit secret
+  that never lands in a layer.
+- The main pipeline: a merge to `main` runs the gate again, pushes the image to GHCR (tags: the version and
+  `sha-<commit>`) and puts the annotated tag `vX.Y.Z`, naming the image digest, on the merge commit; a version already
+  tagged stops the run, so every merge to `main` carries a new version.
+
+### Changed
+
+- **A deployment's environment comes from its environment file** (`Platform.Shared.*` **1.25.0**): the service reads `/run/secrets/environment.json` over `appsettings.json` as its last configuration layer, and in Production it does not start without it. `appsettings.json` keeps only the behaviour — the log levels, the retry ladder, the token audience, the console log: the database, Redis, the broker, the identity provider and Seq left it with their `localhost` defaults, so a deployment that forgets one stops at start, naming the key, instead of reaching for `localhost`. The local stack gives the same keys as environment variables.
+- **A missing connection string is named at start:** the committed `ConnectionStrings:Default` was an empty string, which passed the service's own check, and without the database's address the service failed later in the driver, at its first migration, naming nothing. The database registration now reads the key itself and refuses a missing or empty one by its name.
+- **The logs go to Seq when the environment names it:** in Production `Serilog:WriteTo:Seq:Args:serverUrl` is required, elsewhere optional — the tests no longer ship their logs to a local Seq.
+- **The identity provider's address decides whether its metadata needs https:** `Auth:RequireHttpsMetadata` is gone — an `Auth:Authority` on https is reached over https only, plain http is accepted only for a local one.
+- **Redis is read from `ConnectionStrings:redis` only** (the name the local stack gives it); `Redis:ConnectionString` is gone.
+
+### Security
+
+- **Each package is restored from one source only** (`packageSourceMapping` in `nuget.config`): `Platform.Shared.*`
+  from the platform's feed, `TurnBasedGame.*` from the product's, everything else from nuget.org — the image's build
+  too. NuGet took a package from whichever source answered first, so the same id and version published on nuget.org
+  could have reached a build (the warning NU1507 said so).
+
+### Dependencies
+
+- Moved the .NET packages to the security servicing release **10.0.15** (from 10.0.13), the local `dotnet-ef` tool with them.
+- Bumped `Platform.Shared.*` to **1.23.1** (its own .NET packages on 10.0.15; nothing changes here), then **1.25.0** (the environment file; the database and Redis read by their registrations; https from the identity provider's address; Seq required in Production).
+
 ## [0.4.0] - 2026-11-09
 
 ### Added
