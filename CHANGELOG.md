@@ -1,0 +1,151 @@
+# Changelog
+
+All notable changes to the Game Service are documented here.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.5.0] - 2026-11-20
+
+### Added
+
+- The service image: a two-stage `Dockerfile` — built in the .NET SDK image, run on the chiseled ASP.NET Core 10.0.15
+  runtime (no shell, a non-root user), both base images pinned by digest; the package-feed token is a BuildKit secret
+  that never lands in a layer.
+- The main pipeline: a merge to `main` runs the gate again, pushes the image to GHCR (tags: the version and
+  `sha-<commit>`) and puts the annotated tag `vX.Y.Z`, naming the image digest, on the merge commit; a version already
+  tagged stops the run, so every merge to `main` carries a new version.
+
+### Changed
+
+- **A deployment's environment comes from its environment file** (`Platform.Shared.*` **1.25.0**): the service reads `/run/secrets/environment.json` over `appsettings.json` as its last configuration layer, and in Production it does not start without it. `appsettings.json` keeps only the behaviour — the log levels, the retry ladder, the token audience, the console log: the database, Redis, the broker, the identity provider and Seq left it with their `localhost` defaults, so a deployment that forgets one stops at start, naming the key, instead of reaching for `localhost`. The local stack gives the same keys as environment variables.
+- **A missing connection string is named at start:** the committed `ConnectionStrings:Default` was an empty string, which passed the service's own check, and without the database's address the service failed later in the driver, at its first migration, naming nothing. The database registration now reads the key itself and refuses a missing or empty one by its name.
+- **The logs go to Seq when the environment names it:** in Production `Serilog:WriteTo:Seq:Args:serverUrl` is required, elsewhere optional — the tests no longer ship their logs to a local Seq.
+- **The identity provider's address decides whether its metadata needs https:** `Auth:RequireHttpsMetadata` is gone — an `Auth:Authority` on https is reached over https only, plain http is accepted only for a local one.
+- **Redis is read from `ConnectionStrings:redis` only** (the name the local stack gives it); `Redis:ConnectionString` is gone.
+
+### Security
+
+- **Each package is restored from one source only** (`packageSourceMapping` in `nuget.config`): `Platform.Shared.*`
+  from the platform's feed, `TurnBasedGame.*` from the product's, everything else from nuget.org — the image's build
+  too. NuGet took a package from whichever source answered first, so the same id and version published on nuget.org
+  could have reached a build (the warning NU1507 said so).
+
+### Dependencies
+
+- Moved the .NET packages to the security servicing release **10.0.15** (from 10.0.13), the local `dotnet-ef` tool with them.
+- Bumped `Platform.Shared.*` to **1.23.1** (its own .NET packages on 10.0.15; nothing changes here), then **1.25.0** (the environment file; the database and Redis read by their registrations; https from the identity provider's address; Seq required in Production).
+
+## [0.4.0] - 2026-11-09
+
+### Added
+
+- **An admin ends a game with a verdict.** `POST /admin/sessions/{id}/force-finish` takes an optional body `{ endKind, winnerId }`: no body (or `Aborted`) ends the game without a result as before, `Draw` ends it equal (everyone `Drew`, reason `AdminDraw`), `Decided` awards the win to `winnerId` (the others `Lost`, reason `AdminAward`). An inconsistent verdict is a 400 on `winnerId` (a decided game without a winner, a winner on a draw or an abort), an unknown `endKind` a 400 on `endKind`.
+- **An admin outcome must name each participant exactly once.** `GameSession.ForceFinish` with an explicit outcome rejects one that misses, repeats or adds a player — `GameSession.InvalidOutcome` (422), so awarding the win to someone not seated is refused instead of silently ignored.
+
+### Changed
+
+- **Explicit nulls on every channel** (`Platform.Shared.*` **1.10.0**): HTTP responses, bus messages, the session cache and the per-player views write a null property as `"field": null` instead of omitting it. Readers are unaffected.
+- **One error contract for the frontend** (`Platform.Shared.*` **1.11.0**): a validation error is a list of `{ field, code, message, params }` under the request's own field names — **breaking for a client that parsed the old `errors` dictionary**. A request that cannot be bound is a 400 naming the field, and every error status answers with a problem body carrying `errorCode` + `traceId`, including 401, 403 and an unknown route.
+- **The platform request pipeline:** request validation runs in the shared `ValidationBehavior` (the local copy is gone), and the error middleware runs first, so a failure in authentication answers with a problem body, not an empty 500.
+- **The turn action is typed:** `action` in `POST /sessions/{id}/turns` is an enum (`EndTurn`, `Finish`, `Move`), so the contract and the OpenAPI schema name its values. An unknown name or a number is a 400 `Request.InvalidJson` on `action` (it was a hand-built 400 in the old error shape).
+- **Consumer retries, configured** (`Messaging:Retry`: 1 s, 5 s, 15 s): the invite consumer retries a transient failure and consumes through the transactional inbox/outbox, so `GameSessionStarted` leaves only when the new session commits (it used to reach the broker before the commit).
+- **Redis is only a cache** (`Platform.Shared.*` **1.14.0**): while Redis is down a session is read from the database, and `/ready` reports Redis `degraded` with the service still ready. `/ready` also reports the outbox (`degraded` once an event has waited longer than `Messaging:Outbox:MaxAge`, 1 minute).
+- **The database schema is named in snake_case** — every table, column, key and index. `InitialCreate` was regenerated (reset the local database once).
+- **The admin routes use the platform's admin policy** (`PlatformPolicies.Admin`), not a policy name typed by hand.
+- **The client's address behind a proxy** is read from `X-Forwarded-For` only when the request comes from a proxy listed in `ForwardedHeaders:KnownProxies` / `ForwardedHeaders:KnownNetworks` (none by default — the header is ignored), so the logs see the player, not the proxy (`Platform.Shared.*` **1.14.0**).
+- **The service does not start without its settings** (`Platform.Shared.*` **1.17.0**): the `Auth` section (the identity provider's absolute address, the audience) and `RabbitMQ:Host` are required — a missing or invalid value stops the start with the key's name, instead of a silent fallback to `localhost` that would reject every token in production.
+- **The service starts only on the platform's database** (`Platform.Shared.*` **1.18.0**): UTF-8, collated by PostgreSQL's built-in `C.UTF-8` provider (PostgreSQL 17+) — otherwise it stops before its migrations, naming what differs. **Reset the local database's volume** (a cluster created with the image's default is collated by libc).
+- **Log levels come only from `Logging:LogLevel`** (`Platform.Shared.*` **1.16.0**): Serilog writes, it no longer filters (`Serilog:MinimumLevel` is gone); a command's end is logged at Information, a query's at Debug, a request slower than `SlowRequests:Threshold` (500 ms) as a Warning.
+- **A session's status is `Setup`, `InProgress` or `Finished`.** The `Aborted` status, which nothing ever assigned, is gone (a game that ends without a result is `Finished` with the end kind `Aborted`), so a list filtered by `status=Aborted` is a 400, not an empty page.
+- **"My games" is a feed read by cursor** — `GET /sessions/mine` takes `limit` (1 to 100, 50 by default), `before` or `after` (a cursor), `sort` (`-id`, newest first — the default — or `id`) and the filters `status` (spelled as the responses spell it: `Setup`, `InProgress`, `Finished`) and `gameType`, and answers `{ items, nextCursor, hasMore, previousCursor }` instead of every game the player ever had — **breaking** for a client of it. Each game still comes in the caller's own view.
+- **The admin sessions are a registry** — `GET /admin/sessions` lists every session, not only those in play, the newest first. It takes `page` (from 1), `pageSize` (1 to 100, 25 by default), `sort` (`-id` — the default — `id`, `finishedAt` or `-finishedAt`) and the filters `status` and `gameType`, and answers `{ items, page, pageSize, totalItems, … }` instead of a bare array — **breaking** for a client of it. A bad `page`, `pageSize`, `sort` or `status` is a 400.
+- **A session's history is read in pages** — `GET /admin/sessions/{id}/history` still answers `{ turns, states }`, but `turns` is a feed read by cursor: `limit` (1 to 100, 50 by default), `before` or `after`, `sort` (`stepNumber`, from the first move — the default — or `-stepNumber`), as `{ items, nextCursor, hasMore, previousCursor }`, where it was every turn at once; a rolled-back turn stays listed, marked `isSuperseded`, beside the one that replaced it. `states`, the status transitions, come the newest first, at most 100. **Breaking** for a client of it.
+- **A game's milestones are logged:** its start, its end with how it ended, an admin's force-finish with the verdict and a rollback with the step each write one Information line naming the session by id; who acted is the request's `UserId`, on every line. No line carries a board or a move. Every line is a source-generated method (`[LoggerMessage]`).
+- **An enum in a request is read by its name only** (`Platform.Shared.*` **1.20.0**): a `status` in a query spelled otherwise, or a number, is a 400 `Request.InvalidValue` under `status`, after authorization (another spelling named no field, and a number passed); a number for `action` or `endKind` in a body is a 400 `Request.InvalidJson` under the field — **breaking** for a client that sent a number.
+- **The indexes of the game lists:** a player's sessions by (`player_id`, `game_session_id`), which is unique — a player has one seat in a session; the sessions by (`status`, `id`), (`game_type`, `id`) and (`finished_at_utc`, `id`); a session's turns by (`game_session_id`, `step_number`, `id`). `InitialCreate` was regenerated (reset the local database once).
+
+### Fixed
+
+- **One accepted invite could create two games.** A redelivered or re-published `InviteAccepted` created a second session for the same invite. The consumer now skips an invite that already has a session, and a unique index on the session's origin (`OriginType`, `OriginId`) refuses the second insert when two deliveries race. `InitialCreate` was regenerated (pre-release), so a local dev database must be reset once (`reset-dev-db.ps1 -Database game_service`).
+- **A crash at startup exited with code 0:** the startup failure was logged and swallowed, so an orchestrator saw a clean exit and would not restart the service. The failure is now rethrown and the process exits with an error.
+- **`/ready` answered 500 and checked nothing** (the health check service was never registered). It now checks the service's own dependencies — the database, Redis and the bus (`Platform.Shared.*` **1.13.0**): a failing database or Redis makes the service unready (503), a broker outage is reported `degraded` while the service stays ready (events wait in the outbox). `/health` still checks nothing.
+- **A database or Redis that was temporarily unreachable answered 500** (`General.Internal`); it now answers `503 General.ServiceUnavailable` with `Retry-After` (`Platform.Shared.*` **1.14.0**). A request the client aborted is no longer logged as an error, and a unique-index violation answers 409 `General.Conflict`, not 500.
+- **A participant's row held its session's id twice.** The relationship was named by a string that matched no property, so EF added a second column (`game_session_id1`) with its own index: every insert paid for it, and nothing kept the two values equal. There is one column now. `InitialCreate` was regenerated (reset the local database once).
+
+### Dependencies
+
+- Bumped `Platform.Shared.*` to **1.10.0**, then **1.11.0**, then **1.13.0**, then **1.18.1** (with `Platform.Shared.Validation`), then **1.19.0**, then **1.20.0**, then **1.21.0** (a rejection is logged without a stack), then **1.22.0** (a test helper of the BFFs, nothing changes here), then **1.23.0** (the tests' containers, host, header sign-in and schema check now come from `Platform.Shared.Testing`, which also brings the container packages); the integration tests use the new `Platform.Shared.Testing` (quiet test host), the platform's images (PostgreSQL 18.3 created as the platform's, Redis 8.6) and an unreachable broker instead of the local one; they read the business log lines with `Microsoft.Extensions.Diagnostics.Testing` **10.11.0**.
+- CI: the PR pipeline runs on `ubuntu-24.04` (pinned deliberately) with `actions/checkout@v7` and `actions/setup-dotnet@v6` (Node 24); the format gate also runs the analyzers.
+
+## [0.3.0] - 2026-10-27
+
+### Added
+
+- **Realtime per-player push.** Every change a player can see raises an event carrying each participant's own view (the processor's `GetPlayerView`, hidden info stripped on the server): the **start** (`GameSessionStarted` + `GameType`/`Views`), every **turn** (`GameTurnMade` + `GameType`/`Views`) and an admin **rollback** (new `GameSessionRolledBack` with `StepNumber`, `CurrentTurnParticipantId`, `Views`). Notification routes each view to its `user:{playerId}`. The server never waits for clients (no ack barrier); consistency stays on the transaction + `xmin`.
+- **Enriched `GameSessionFinished`** — the full outcome: `Reason` + per-player `Results` (`Standing`/`Rank`/`Score`) alongside `FinalStatus`/`ParticipantIds`.
+- **`IGameProcessor.CreateConfig(proposal, participantIds)`** — the processor builds the creation config from the initiator's proposal and the seats (Tic-Tac-Toe: inviter = X), replacing the game-specific config building that lived in the invite consumer. `GameSession.CreateFromInvite(processor, …)` now takes the game type and the setup flag from the processor, so they cannot disagree with it.
+- **Mapper unit tests** (`GameService.Infrastructure.Tests`, now in the solution): every game domain event maps to the correct integration shape.
+
+### Changed
+
+- **Structured JSON across the processor boundary, in and out.** Config, setup, move payload, board and per-player view are `JsonElement` end to end — domain, processors, commands, HTTP and the bus; no JSON-encoded strings. HTTP: `POST /sessions/{id}/turns` takes `payload` and `POST /sessions/{id}/setup` takes `setup` as **JSON objects**; `boardState`/`configJson` (and the history's `actionPayload`) are returned as JSON objects. Text exists only at the storage edge (an EF value converter onto the `jsonb` columns).
+- **One JSON policy.** The service registers `AddPlatformJson()`; the processors take the policy's `JsonSerializerOptions` by injection (the private `GameJson` options are gone) and fail fast if it is missing.
+- The session cache key is versioned (`game:session:v2:{id}`), so an entry in the old shape is never read.
+
+### Fixed
+
+- **Admin rollback did not work in a real request.** The aggregate's turn journal is mapped apart from it and was never loaded, so a rollback in a fresh request found nothing to restore and superseded nothing (tests passed only because they reused one DbContext). The repository now loads the journal for a rollback (`GetByIdWithJournalAsync`), and a rollback without it refuses instead of corrupting the game.
+- **Rollback restored neither the board nor the right player.** Each turn now journals the board it produced and the next mover, and the session keeps the board play began from (`StartBoardState`); a rollback restores both — previously the board kept the later moves and the turn went to the player who had just moved (who then moved twice).
+- **A rolled-back finished game kept its outcome.** Re-opening now clears `EndKind`/`EndReason` and every participant's `Standing`/`Rank`/`Score`.
+- **`GET /sessions/mine` leaked the raw board** (e.g. the opponent's whole Battleship fleet). Every player-facing read now goes through one per-player projection; admin reads stay raw by design.
+- **A Tic-Tac-Toe move outside the board crashed with a 500** (`IndexOutOfRangeException`); it is now a typed `TicTacToe.OutOfBounds` (422).
+
+### Removed
+
+- The unused `GameConfig` record and the private `GameJson` options.
+
+### Migration
+
+- `InitialCreate` regenerated (pre-release policy): new `jsonb` columns `game_sessions.StartBoardState`, `turn_history.BoardStateAfter` and `turn_history.NextTurnParticipantId`; the `BoardState`/`ConfigJson` column defaults are dropped (the aggregate always sets them). Recreate local dev databases.
+
+### Dependencies
+
+- Bumped `TurnBasedGame.Contracts` to **1.1.0** (per-player `Views` on the started / turn-made events, the new rolled-back event, `Reason`/`Results` on the finished event).
+- Bumped `Platform.Shared.*` to **1.9.0** (unified platform JSON policy: the message bus and the Redis cache now serialize with the platform defaults — camelCase, enums as strings, nulls omitted; readers still accept the previous form).
+
+## [0.2.0] - 2026-10-27
+
+### Added
+
+- **`GameOutcome` model** (`Decided`/`Draw`/`Aborted` + per-player `Standing`/`Rank`/`Score`), authored by the game processor and persisted on the session (`EndKind`/`EndReason`) and each participant (`Standing`/`Rank`/`Score`, `Score` as `numeric(18,3)`). Replaces the single nullable `WinnerId`; covers draws, several winners / points, and an undefined (aborted) result. `ForceFinish` now accepts an explicit outcome (admin award/draw), defaulting to `Aborted`. `TurnResult` carries the outcome; `InitialCreate` regenerated with the new columns.
+- **Per-player views + setup phase on `IGameProcessor`:** `GetPlayerView(GameState, playerId)` projects the opaque board to what a player may see (hidden info stripped on the server); `GET /sessions/{id}` now returns the caller's per-player view. `RequiresSetup` + `ApplySetup(...)` add a generic, processor-validated setup phase; sessions for such games are created in `Setup` and start only when all players' setups are valid, submitted via `POST /sessions/{id}/setup` (`SubmitSetupCommand`).
+- **Battleship game** (`battleship`): hidden-state game with a setup phase — fleet placement validated server-side (bounds, straight-contiguous, no overlap, no touching even diagonally, exact fleet counts); board size 10..20 with the fleet scaling to keep ~20% density; dynamic turn (hit keeps the turn, miss passes); the view never reveals the opponent's un-hit ships. Full domain-test coverage.
+- **Reversi game** (`reversi`): perfect-information game (no setup) — bracket-and-flip legality, auto-pass when a player has no move, end on board-full / both-pass with disc-majority (`MoreDiscs`) or draw (`EqualDiscs`); even board size 4..16 (default 8). Full domain-test coverage.
+- **Tic-Tac-Toe** brought to full domain-test coverage (move / occupied cell / win / draw / missing config).
+- **Typed per-game wire contracts:** each processor owns colocated public DTO records (`Config` / `Setup` / `Move` / `View` in `<Game>Contracts.cs`) — the single source of truth for tests and the front-end — plus the shared `CellCoord` primitive (a cell of a 2D grid). Processors (de)serialize through these under one JSON policy (camelCase, case-insensitive on read); the internal board state stays opaque and is not a contract.
+
+### Changed
+
+- Product integration events now come from the new **`TurnBasedGame.Contracts`** package (moved out of `Platform.Shared.Contracts`); bumped `Platform.Shared.*` to **1.7.0**. Behaviour unchanged; the MassTransit message urn moved to the `TurnBasedGame.Contracts.*` namespace.
+- **Typed error contract** (`Platform.Shared.*` **1.8.0**): failures now return RFC 7807 ProblemDetails carrying a machine-readable `errorCode`, structured `params` (e.g. `{row,col}` for an occupied cell), and a `traceId` (matching the logs), with the HTTP status derived from the domain error's `DomainErrorKind` in one place; `Result` failures go through the same envelope via `ToProblem`. Processor rule violations are `422`, not-your-turn / wrong-state are `409`, a non-participant is `403`.
+
+### Fixed
+
+- Reversi board (de)serialization used case-sensitive JSON with mismatched key casing (stored/round-tripped state would not bind back); unified on the shared camelCase, case-insensitive policy.
+
+## [0.1.0] - 2026-10-25
+
+Baseline — the functionally-complete, green service at the start of continuous changelog tracking.
+
+### Added
+
+- **GameSession orchestrator:** `Setup → InProgress → Finished/Aborted` (`Aborted` currently unreachable). Created from an accepted invite (`InviteAccepted` consumer; no public create API), two participants, immediate start. Explicit methods only (`CreateFromInvite`, `MakeTurn`, `ForceFinish`, `RollbackTo`).
+- **Pluggable game engine:** `IGameProcessor` (`ApplyTurn(GameState, TurnAction, playerId) → TurnResult`) + `GameProcessorRegistry`; open string `GameType` key so games self-register. Processor decides the next turn, finish and winner; the orchestrator knows no rules.
+- **Two shipped games:** `stub` (default — EndTurn/Finish, no rules) and a real **`tictactoe`** (configurable board size, move `{row,col}`, occupied-cell/turn validation, win & full-board-draw detection). The invite's `ProposedConfig.gameType` selects the game.
+- **Turn API:** `POST /sessions/{id}/turns` with `TurnAction { Type, Payload? }` (`EndTurn`/`Finish`/`Move`); validates session is InProgress and it is the caller's turn; persists `BoardState`, appends `TurnHistory`.
+- **History & rollback:** append-only `TurnHistory` (ActionType + ActionPayload) and `SessionStateHistory`; admin `force-finish`, `rollback` (re-opens a finished session to the target step, marks superseded entries), and history read.
+- **Messaging (RabbitMQ / Outbox):** produces `GameSessionStarted`, `GameTurnMade`, `GameSessionFinished`.
+- **Platform conventions:** EF Core 10 + Npgsql, `xmin` concurrency, UUIDv7 PKs, `IAuditable`, Redis cache with after-commit eviction (`ICacheEvictionCollector`), Serilog, `/health` + `/ready`, centralized `IExceptionHandler`.

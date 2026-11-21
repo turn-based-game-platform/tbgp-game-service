@@ -1,0 +1,79 @@
+using System.Text.Json;
+using MassTransit;
+using Microsoft.Extensions.Logging;
+using TurnBasedGame.Contracts.ChatService;
+using TurnBasedGame.GameService.Application.Logging;
+using TurnBasedGame.GameService.Domain.Entities;
+using TurnBasedGame.GameService.Domain.Games;
+using TurnBasedGame.GameService.Domain.Repositories;
+
+namespace TurnBasedGame.GameService.Application.Consumers;
+
+/// <summary>
+/// Consumes <c>chat-service.invite-accepted</c> and creates a GameSession with the two participants.
+/// The invite's ProposedConfig selects the game (<c>gameType</c>, default the stub) and carries the
+/// initiator's options; the game's processor turns them into the creation config. The
+/// GameSessionStarted event is raised by the aggregate and published via Outbox. Idempotent by the invite:
+/// one accepted invite creates one session, however often it is delivered.
+/// </summary>
+public sealed class InviteAcceptedConsumer(
+    IGameSessionRepository sessionRepo,
+    IGameProcessorRegistry processorRegistry,
+    ILogger<InviteAcceptedConsumer> logger) : IConsumer<InviteAcceptedEvent>
+{
+    public async Task Consume(ConsumeContext<InviteAcceptedEvent> context)
+    {
+        var msg = context.Message;
+
+        // At-least-once delivery: the same acceptance can arrive again (a redelivery, or a re-published event
+        // with a new message id that the inbox cannot recognize). The invite is the business key — a session
+        // already created from it means this delivery is done. Two racing deliveries both pass this check; the
+        // unique (origin type, origin id) index refuses the second insert, and its retry stops here.
+        if (await sessionRepo.ExistsForOriginAsync(GameSessionOriginType.Invite, msg.InviteId, context.CancellationToken))
+        {
+            return;
+        }
+
+        var proposal = ReadProposal(msg.ProposedConfig);
+        var processor = processorRegistry.Get(GameTypeOf(proposal));
+
+        var session = GameSession.CreateFromInvite(processor, msg.InviteId, proposal, msg.InviterId, msg.InviteeId);
+
+        await sessionRepo.AddAsync(session, context.CancellationToken);
+        await sessionRepo.SaveChangesAsync(context.CancellationToken);
+
+        // A game with a setup phase starts later, when the last player's setup arrives.
+        if (session.Status == GameSessionStatus.InProgress)
+        {
+            GameLog.GameStarted(logger, session.Id, session.GameType);
+        }
+    }
+
+    /// <summary>
+    /// The one place the proposal arrives as text (this chat contract predates the structured boundary
+    /// and is replaced by the game-lobby flow). Parsed once, here, at the bus edge; a malformed proposal
+    /// falls back to the stub game with no options.
+    /// </summary>
+    private static JsonElement ReadProposal(string proposedConfig)
+    {
+        if (string.IsNullOrWhiteSpace(proposedConfig))
+        {
+            return EmptyJson.Object;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(proposedConfig);
+            return document.RootElement.ValueKind == JsonValueKind.Object ? document.RootElement.Clone() : EmptyJson.Object;
+        }
+        catch (JsonException)
+        {
+            return EmptyJson.Object;
+        }
+    }
+
+    private static string GameTypeOf(JsonElement proposal)
+        => proposal.TryGetProperty("gameType", out var gameType) && gameType.ValueKind == JsonValueKind.String
+            ? gameType.GetString()!
+            : StubGameProcessor.GameTypeKey;
+}
