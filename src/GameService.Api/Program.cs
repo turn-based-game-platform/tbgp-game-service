@@ -69,7 +69,7 @@ try
     app.MapGameEndpoints();
     app.MapPlatformVersion("game-service");
 
-    // Apply EF Core migrations with a PostgreSQL advisory lock (blueprint §8.5).
+    // Apply EF Core migrations under a PostgreSQL advisory lock, so instances starting together never migrate at once.
     app.ApplyMigrations<GameDbContext>();
 
     app.Run();

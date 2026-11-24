@@ -31,7 +31,7 @@ public sealed class GetSessionQueryHandler(
         }
 
         // Authorize on the (possibly cached) DTO so a non-participant gets 404 and the
-        // cache never leaks another player's session (spec §2.3).
+        // cache never leaks another player's session.
         if (!dto.Participants.Any(p => p.PlayerId == query.RequestingPlayerId))
         {
             return null;
