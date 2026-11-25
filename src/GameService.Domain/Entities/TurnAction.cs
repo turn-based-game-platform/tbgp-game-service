@@ -5,7 +5,8 @@ namespace TurnBasedGame.GameService.Domain.Entities;
 /// <summary>
 /// A turn action with an optional payload. The type is an open string so game processors can define
 /// their own actions (EndTurn, Finish, Move, ...) without touching the core. The payload is the game's
-/// move contract as structured JSON (e.g. <c>{"row":1,"col":2}</c>); absent for EndTurn / Finish.
+/// move contract as structured JSON (e.g. <c>{"row":1,"col":2}</c>), as the client sent it; absent for
+/// EndTurn / Finish. Only the processor reads it — the journal keeps the processor's reading of it.
 /// </summary>
 public sealed record TurnAction(string Type, JsonElement? Payload = null)
 {

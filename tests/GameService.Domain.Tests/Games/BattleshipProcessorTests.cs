@@ -238,4 +238,55 @@ public sealed class BattleshipProcessorTests
         var act = () => _p.ApplySetup(State(EmptyJson.Object), Fleet([new CellCoord(99, 99)]), A);
         act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.OutOfBounds");
     }
+
+    [Test]
+    public void ApplySetup_withAFieldBeyondTheSetupContract_throws()
+    {
+        // A valid fleet; only the extra field is wrong.
+        var setup = J(new { ships = FleetOn(0).GetProperty("ships"), note = "kept" });
+
+        var act = () => _p.ApplySetup(State(EmptyJson.Object), setup, A);
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidSetup");
+    }
+
+    [Test]
+    public void ApplySetup_aCellWithAFieldBeyondItsContract_throws()
+    {
+        var setup = J(new { ships = ShipsOf(FleetOn(0), c => new { c.Row, c.Col, note = "kept" }) });
+
+        var act = () => _p.ApplySetup(State(EmptyJson.Object), setup, A);
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidSetup");
+    }
+
+    [Test]
+    public void ApplySetup_aCellMissingACoordinate_throws_ratherThanTakingZero()
+    {
+        var setup = J(new { ships = ShipsOf(FleetOn(0), c => new { c.Row }) });
+
+        var act = () => _p.ApplySetup(State(EmptyJson.Object), setup, A);
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidSetup");
+    }
+
+    [Test]
+    public void ApplyTurn_aShotWithAFieldBeyondTheMoveContract_throws()
+    {
+        // (1,1) is open water, a legal shot; only the extra field is wrong.
+        var state = SetupBoth(FleetOn(0), FleetOn(5));
+
+        var act = () => _p.ApplyTurn(state, TurnAction.Move(J(new { row = 1, col = 1, note = "kept" })), A);
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidMove");
+    }
+
+    [Test]
+    public void ApplyTurn_aShotMissingACoordinate_throws_ratherThanTakingZero()
+    {
+        var state = SetupBoth(FleetOn(0), FleetOn(5));
+
+        var act = () => _p.ApplyTurn(state, TurnAction.Move(J(new { col = 1 })), A);
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidMove");
+    }
+
+    // The fleet's ships with each cell written as `cell` writes it — a shape off the setup contract.
+    private static List<List<T>> ShipsOf<T>(JsonElement fleet, Func<CellCoord, T> cell) =>
+        fleet.Deserialize<BattleshipSetup>(Json)!.Ships.Select(s => s.Select(cell).ToList()).ToList();
 }

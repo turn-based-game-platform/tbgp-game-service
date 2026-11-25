@@ -154,9 +154,10 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
         }
 
         // Journal the turn with the board it produced and whose turn came next, so a rollback to this
-        // step restores the game exactly as it stood right after it.
+        // step restores the game exactly as it stood right after it. The move is the processor's reading
+        // of it, never the client's payload: what a client sent beyond the game's contract is not kept.
         _turnHistory.Add(Entities.TurnHistory.Record(
-            Id, CurrentStepNumber, playerId, action, BoardState,
+            Id, CurrentStepNumber, playerId, action.Type, result.Move, BoardState,
             result.IsFinished ? null : result.NextTurnParticipantId));
 
         // Realtime per-player push: each participant's own view of the resulting state (hidden info

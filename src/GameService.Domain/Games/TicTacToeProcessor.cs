@@ -43,7 +43,7 @@ public sealed class TicTacToeProcessor(JsonSerializerOptions jsonOptions) : IGam
         if (action.Type == TurnAction.Finish.Type)
         {
             // A player ending the game early, with no three-in-a-row, = abandon (no result).
-            return new TurnResult(playerId, IsFinished: true, NewBoardState: state.BoardState,
+            return new TurnResult(playerId, IsFinished: true, NewBoardState: state.BoardState, Move: null,
                 Outcome: GameOutcome.Aborted(state.ParticipantIds, "Finished"));
         }
 
@@ -71,24 +71,25 @@ public sealed class TicTacToeProcessor(JsonSerializerOptions jsonOptions) : IGam
         }
 
         board.Set(move.Row, move.Col, mark);
+        var recorded = JsonSerializer.SerializeToElement(move, jsonOptions);
 
         var winner = board.GetWinner();
         if (winner is not null)
         {
             var winnerId = winner == "X" ? config.XPlayerId : config.OPlayerId;
             var losers = state.ParticipantIds.Where(p => p != winnerId);
-            return new TurnResult(winnerId, IsFinished: true, NewBoardState: board.ToState(jsonOptions),
+            return new TurnResult(winnerId, IsFinished: true, NewBoardState: board.ToState(jsonOptions), Move: recorded,
                 Outcome: GameOutcome.SingleWinner(winnerId, losers, "ThreeInARow"));
         }
 
         if (board.IsFull())
         {
-            return new TurnResult(playerId, IsFinished: true, NewBoardState: board.ToState(jsonOptions),
+            return new TurnResult(playerId, IsFinished: true, NewBoardState: board.ToState(jsonOptions), Move: recorded,
                 Outcome: GameOutcome.Draw(state.ParticipantIds, "BoardFull"));
         }
 
         var next = playerId == config.XPlayerId ? config.OPlayerId : config.XPlayerId;
-        return new TurnResult(next, IsFinished: false, NewBoardState: board.ToState(jsonOptions));
+        return new TurnResult(next, IsFinished: false, NewBoardState: board.ToState(jsonOptions), Move: recorded);
     }
 
     private TicTacToeConfig ParseConfig(JsonElement config)

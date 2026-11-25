@@ -51,7 +51,7 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
         if (action.Type == TurnAction.Finish.Type)
         {
             // Ending early with no result = abandon.
-            return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions),
+            return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions), Move: null,
                 Outcome: GameOutcome.Aborted(state.ParticipantIds, "Finished"));
         }
 
@@ -67,24 +67,26 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
         }
 
         var shot = ParseShot(action.Payload, board.Size);
-        if (opponent.Shots.Contains(shot))
+        var cell = new CellCoord(shot.Row, shot.Col);
+        if (opponent.Shots.Contains(cell))
         {
             throw new DomainException("Battleship.AlreadyShot", $"Cell ({shot.Row},{shot.Col}) was already shot.",
                 new Dictionary<string, object> { ["row"] = shot.Row, ["col"] = shot.Col });
         }
 
-        opponent.Shots.Add(shot);
+        opponent.Shots.Add(cell);
+        var recorded = JsonSerializer.SerializeToElement(shot, jsonOptions);
 
-        var hit = opponent.ShipCells().Contains(shot);
+        var hit = opponent.ShipCells().Contains(cell);
         if (hit && opponent.AllSunk())
         {
-            return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions),
+            return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions), Move: recorded,
                 Outcome: GameOutcome.SingleWinner(playerId, state.ParticipantIds.Where(p => p != playerId), "AllShipsSunk"));
         }
 
         // A hit keeps the turn with the shooter; a miss passes it to the opponent.
         var next = hit ? playerId : opponentId;
-        return new TurnResult(next, IsFinished: false, board.ToState(jsonOptions));
+        return new TurnResult(next, IsFinished: false, board.ToState(jsonOptions), Move: recorded);
     }
 
     public JsonElement GetPlayerView(GameState state, Guid targetPlayerId)
@@ -258,7 +260,7 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
         return true;
     }
 
-    private CellCoord ParseShot(JsonElement? payload, int size)
+    private BattleshipShot ParseShot(JsonElement? payload, int size)
     {
         if (payload is not { ValueKind: JsonValueKind.Object } json)
         {
@@ -286,7 +288,7 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
                 new Dictionary<string, object> { ["row"] = shot.Row, ["col"] = shot.Col, ["size"] = size });
         }
 
-        return new CellCoord(shot.Row, shot.Col);
+        return shot;
     }
 
     // --- Internal opaque server state (full fleets + shots of BOTH players, never sent as-is) ---

@@ -6,8 +6,9 @@ namespace TurnBasedGame.GameService.Domain.Games;
 
 /// <summary>
 /// Technical reference game: no rules. EndTurn passes the turn to the next participant
-/// (round-robin); Finish ends the session. It has no contracts of its own, so it needs no JSON
-/// options: its config is empty and its state is passed through as-is.
+/// (round-robin); Finish ends the session; any other action — a move among them — is refused, as the
+/// game has no moves. It has no contracts of its own, so it needs no JSON options: its config is empty
+/// and its state is passed through as-is.
 /// </summary>
 public sealed class StubGameProcessor : IGameProcessor
 {
@@ -30,13 +31,17 @@ public sealed class StubGameProcessor : IGameProcessor
         if (action.Type == TurnAction.Finish.Type)
         {
             // The stub has no rules, so finishing yields no sporting result.
-            return new TurnResult(playerId, IsFinished: true, NewBoardState: state.BoardState,
+            return new TurnResult(playerId, IsFinished: true, NewBoardState: state.BoardState, Move: null,
                 Outcome: GameOutcome.Aborted(state.ParticipantIds, "StubFinish"));
         }
 
-        // EndTurn (or any other action): round-robin to the next participant.
+        if (action.Type != TurnAction.EndTurn.Type)
+        {
+            throw new DomainException("Stub.InvalidAction", $"Action '{action.Type}' is not supported.");
+        }
+
         var next = NextParticipant(state.ParticipantIds, playerId);
-        return new TurnResult(next, IsFinished: false, NewBoardState: state.BoardState);
+        return new TurnResult(next, IsFinished: false, NewBoardState: state.BoardState, Move: null);
     }
 
     private static Guid NextParticipant(IReadOnlyList<Guid> participantIds, Guid current)

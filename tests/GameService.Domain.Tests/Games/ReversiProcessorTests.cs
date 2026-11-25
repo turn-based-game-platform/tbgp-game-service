@@ -120,6 +120,21 @@ public sealed class ReversiProcessorTests
     }
 
     [Test]
+    public void Move_withAFieldBeyondTheMoveContract_throws()
+    {
+        // (2,3) is a legal opening move for Black; only the extra field is wrong.
+        var act = () => _p.ApplyTurn(Fresh(8), TurnAction.Move(J(new { row = 2, col = 3, note = "kept" })), Black);
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Reversi.InvalidMove");
+    }
+
+    [Test]
+    public void Move_missingACoordinate_throws_ratherThanTakingZero()
+    {
+        var act = () => _p.ApplyTurn(Fresh(8), TurnAction.Move(J(new { row = 2 })), Black);
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Reversi.InvalidMove");
+    }
+
+    [Test]
     public void FullGame_fromFreshBoard_playsToATerminalOutcome()
     {
         // A real 4x4 game from the opening position, both sides playing legal moves until no one can.

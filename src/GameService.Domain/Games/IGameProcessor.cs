@@ -42,9 +42,10 @@ public interface IGameProcessor
     SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId);
 
     /// <summary>
-    /// Applies a turn action for the given player and returns the resulting state transition (and, when
-    /// the game ends, the <see cref="GameOutcome"/>). Throws
-    /// <see cref="Platform.Shared.Kernel.Primitives.DomainException"/> on an invalid move.
+    /// Applies a turn action for the given player and returns the resulting state transition: the move as this
+    /// processor read it (<see cref="TurnResult.Move"/>, what the journal keeps) and, when the game ends, the
+    /// <see cref="GameOutcome"/>. Throws <see cref="Platform.Shared.Kernel.Primitives.DomainException"/> on an
+    /// invalid move, a field outside the game's move contract among them, and on an action the game does not have.
     /// </summary>
     TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId);
 

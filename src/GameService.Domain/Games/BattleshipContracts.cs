@@ -1,16 +1,21 @@
+using System.Text.Json.Serialization;
+
 namespace TurnBasedGame.GameService.Domain.Games;
 
 // Wire contract for the Battleship processor. Hidden-state game with a setup phase: the view is
-// per-player and the opponent's un-hit ships are never part of it (anti-cheat boundary).
+// per-player and the opponent's un-hit ships are never part of it (anti-cheat boundary). A setup and a
+// shot are read whole or refused: an unknown field or a missing coordinate fails them.
 
 /// <summary>Creation config: board size (10..20).</summary>
 public sealed record BattleshipConfig(int BoardSize);
 
 /// <summary>Setup payload: the fleet; each ship is a straight, contiguous line of grid cells.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record BattleshipSetup(IReadOnlyList<IReadOnlyList<CellCoord>> Ships);
 
 /// <summary>Move payload: the cell to shoot on the opponent's board.</summary>
-public sealed record BattleshipShot(int Row, int Col);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record BattleshipShot([property: JsonRequired] int Row, [property: JsonRequired] int Col);
 
 /// <summary>
 /// Per-player view. <see cref="You"/> is my own board (my ships + shots I have received, fully

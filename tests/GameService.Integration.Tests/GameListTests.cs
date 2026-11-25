@@ -82,7 +82,7 @@ public sealed class GameListTests : GameWebAppTestBase
         {
             for (var step = 1; step <= 30; step++)
             {
-                db.TurnHistory.Add(TurnHistory.Record(session, step, Guid.CreateVersion7(), TurnAction.EndTurn, EmptyJson.Object, null));
+                db.TurnHistory.Add(TurnHistory.Record(session, step, Guid.CreateVersion7(), TurnAction.EndTurn.Type, null, EmptyJson.Object, null));
             }
         }
 

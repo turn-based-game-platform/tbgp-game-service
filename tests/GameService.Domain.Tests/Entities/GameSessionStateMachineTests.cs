@@ -141,6 +141,34 @@ public sealed class GameSessionStateMachineTests
     }
 
     [Test]
+    public void MakeTurn_ShouldJournalTheMove_AsTheProcessorReadIt_NotAsItCame()
+    {
+        var processor = new TicTacToeProcessor(Json);
+        var session = NewSession(processor);
+        // The processor reads names whatever their case; what it journals is its own contract.
+        var sent = JsonDocument.Parse("""{"ROW":1,"COL":1}""").RootElement;
+
+        session.MakeTurn(processor, InviterId, TurnAction.Move(sent)).IsSuccess.Should().BeTrue();
+
+        session.TurnHistory.Single().ActionPayload!.Value.GetRawText()
+            .Should().Be(JsonSerializer.SerializeToElement(new TicTacToeMove(1, 1), Json).GetRawText());
+    }
+
+    [Test]
+    public void MakeTurn_AMoveInTheStubGame_ShouldBeRefused_AndJournalNothing()
+    {
+        var session = NewStubSession();
+        var move = TurnAction.Move(JsonSerializer.SerializeToElement(new { anything = "kept" }, Json));
+
+        var result = session.MakeTurn(_processor, InviterId, move);
+
+        result.IsSuccess.Should().BeFalse("the stub game has no moves, only EndTurn and Finish");
+        result.Errors[0].Code.Should().Be("Stub.InvalidAction");
+        session.CurrentStepNumber.Should().Be(0);
+        session.TurnHistory.Should().BeEmpty();
+    }
+
+    [Test]
     public void MakeTurn_NotYourTurn_ShouldFail()
     {
         var session = NewStubSession();
@@ -390,7 +418,7 @@ public sealed class GameSessionStateMachineTests
             JsonSerializer.SerializeToElement(new { viewer = targetPlayerId });
 
         public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId) =>
-            new(NextOf(state, playerId), IsFinished: false, NewBoardState: state.BoardState);
+            new(NextOf(state, playerId), IsFinished: false, NewBoardState: state.BoardState, Move: null);
     }
 
     /// <summary>Processor whose board counts the turns played — makes a restored board observable.</summary>
@@ -406,7 +434,7 @@ public sealed class GameSessionStateMachineTests
         {
             var turns = state.BoardState.IsEmptyJson() ? 0 : state.BoardState.GetProperty("turns").GetInt32();
             return new(NextOf(state, playerId), IsFinished: false,
-                NewBoardState: JsonSerializer.SerializeToElement(new { turns = turns + 1 }));
+                NewBoardState: JsonSerializer.SerializeToElement(new { turns = turns + 1 }), Move: null);
         }
     }
 
@@ -421,9 +449,9 @@ public sealed class GameSessionStateMachineTests
 
         public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId) =>
             state.CurrentStepNumber + 1 >= finishOnStep
-                ? new(winner, IsFinished: true, NewBoardState: state.BoardState,
+                ? new(winner, IsFinished: true, NewBoardState: state.BoardState, Move: null,
                     Outcome: GameOutcome.SingleWinner(winner, state.ParticipantIds.Where(p => p != winner)))
-                : new(NextOf(state, playerId), IsFinished: false, NewBoardState: state.BoardState);
+                : new(NextOf(state, playerId), IsFinished: false, NewBoardState: state.BoardState, Move: null);
     }
 
     private static Guid NextOf(GameState state, Guid playerId)

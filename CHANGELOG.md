@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **A turn's journal keeps the game's reading of a move, never the client's payload:** before, the payload went into
+  the journal as it came, so whatever a client put beside a move was stored for good. Now a move or a setup carrying a
+  field beyond its game's contract, or leaving out a coordinate (which read as zero), is refused with 422 under the
+  game's `InvalidMove` or `InvalidSetup`; the stub game, which has no moves, refuses one with 422
+  `Stub.InvalidAction` instead of passing the turn; and a request's body is at most 64 KB (the platform's default,
+  which was Kestrel's own, about 28.6 MB) — no route of this service takes more.
+
+### Dependencies
+
+- `Platform.Shared.*` **1.28.0** (the request body limit).
+
 ### Added
 
 - **A release page on GitHub for every version:** the main pipeline publishes it after the tag — the version's section of this changelog, the image by digest and the changes since the version before. A version without a section here stops the run before anything is published.

@@ -55,7 +55,7 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
 
         if (action.Type == TurnAction.Finish.Type)
         {
-            return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions),
+            return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions), Move: null,
                 Outcome: GameOutcome.Aborted(state.ParticipantIds, "Finished"));
         }
 
@@ -67,33 +67,36 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
         var color = ColorOf(state, playerId);
         var opponentColor = color == Black ? White : Black;
 
-        var (row, col) = ParseMove(action.Payload, board.Size);
-        var flips = board.Flips(row, col, color);
+        var move = ParseMove(action.Payload, board.Size);
+        var flips = board.Flips(move.Row, move.Col, color);
         if (flips.Count == 0)
         {
-            throw new DomainException("Reversi.IllegalMove", $"Placing at ({row},{col}) flips nothing.",
-                new Dictionary<string, object> { ["row"] = row, ["col"] = col });
+            throw new DomainException("Reversi.IllegalMove", $"Placing at ({move.Row},{move.Col}) flips nothing.",
+                new Dictionary<string, object> { ["row"] = move.Row, ["col"] = move.Col });
         }
 
-        board.Set(row, col, color);
+        board.Set(move.Row, move.Col, color);
         foreach (var (r, c) in flips)
         {
             board.Set(r, c, color);
         }
 
+        var recorded = JsonSerializer.SerializeToElement(move, jsonOptions);
+
         // Decide who moves next: the opponent if they have a move; otherwise the same player (opponent
         // is auto-passed) if THEY still have one; otherwise the game is over.
         if (board.HasMove(opponentColor))
         {
-            return new TurnResult(PlayerOf(state, opponentColor), IsFinished: false, board.ToState(jsonOptions));
+            return new TurnResult(PlayerOf(state, opponentColor), IsFinished: false, board.ToState(jsonOptions), Move: recorded);
         }
 
         if (board.HasMove(color))
         {
-            return new TurnResult(playerId, IsFinished: false, board.ToState(jsonOptions));
+            return new TurnResult(playerId, IsFinished: false, board.ToState(jsonOptions), Move: recorded);
         }
 
-        return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions), Outcome: Decide(state, board));
+        return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions), Move: recorded,
+            Outcome: Decide(state, board));
     }
 
     private static GameOutcome Decide(GameState state, Board board)
@@ -119,7 +122,7 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
     private static Guid PlayerOf(GameState state, string color)
         => color == Black ? state.ParticipantIds[0] : state.ParticipantIds[1];
 
-    private (int Row, int Col) ParseMove(JsonElement? payload, int size)
+    private ReversiMove ParseMove(JsonElement? payload, int size)
     {
         if (payload is not { ValueKind: JsonValueKind.Object } json)
         {
@@ -147,7 +150,7 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
                 new Dictionary<string, object> { ["row"] = move.Row, ["col"] = move.Col, ["size"] = size });
         }
 
-        return (move.Row, move.Col);
+        return move;
     }
 
     /// <summary>Board state: size + a row-major grid of "B" / "W" / null. The opaque stored BoardState.</summary>

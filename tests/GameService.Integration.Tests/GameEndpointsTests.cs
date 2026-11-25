@@ -143,6 +143,23 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
     }
 
     [Test]
+    public async Task MakeTurn_WithAFieldBeyondTheMoveContract_Returns422_AndLeavesTheBoardAsItWas()
+    {
+        var x = Guid.CreateVersion7();
+        var session = await SeedSessionAsync(TicTacToeProcessor.GameTypeKey, J(new TicTacToeProposal(3)), x, Guid.CreateVersion7());
+
+        using var client = AsPlayer(x);
+        var response = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns",
+            new { action = "Move", payload = new { row = 1, col = 1, note = "kept" } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode").GetString()
+            .Should().Be("TicTacToe.InvalidMove");
+        var body = await client.GetFromJsonAsync<JsonElement>($"/sessions/{session.Id}");
+        body.GetProperty("boardState").Deserialize<TicTacToeView>(Json)!.Cells.Should().OnlyContain(c => c == null);
+    }
+
+    [Test]
     public async Task SubmitSetup_WithAJsonObjectFleet_IsAccepted_AndShownInTheOwnView()
     {
         var a = Guid.CreateVersion7();

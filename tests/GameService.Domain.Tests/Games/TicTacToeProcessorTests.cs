@@ -129,6 +129,22 @@ public sealed class TicTacToeProcessorTests
     }
 
     [Test]
+    public void Move_withAFieldBeyondTheMoveContract_throws()
+    {
+        var act = () => _p.ApplyTurn(Fresh(), TurnAction.Move(J(new { row = 0, col = 0, note = "kept" })), X);
+
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidMove");
+    }
+
+    [Test]
+    public void Move_missingACoordinate_throws_ratherThanTakingZero()
+    {
+        var act = () => _p.ApplyTurn(Fresh(), TurnAction.Move(J(new { row = 1 })), X);
+
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidMove");
+    }
+
+    [Test]
     public void GetPlayerView_isTheFullBoard_inTheViewContract_forBothPlayers()
     {
         // X takes the centre; with no hidden information both players see the same typed board.
