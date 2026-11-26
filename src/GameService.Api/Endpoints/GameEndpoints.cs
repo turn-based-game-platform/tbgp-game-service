@@ -49,10 +49,10 @@ public static class GameEndpoints
         return Results.Ok(await mediator.Send(new GetMySessionsQuery(userContext.RequireUserId(), page, status?.Value, gameType), ct));
     }
 
-    private static async Task<IResult> GetSession(Guid id, IMediator mediator, IUserContext userContext, CancellationToken ct)
+    private static async Task<IResult> GetSession(Guid id, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
         var result = await mediator.Send(new GetSessionQuery(id, userContext.RequireUserId()), ct);
-        return result is null ? Results.NotFound() : Results.Ok(result);
+        return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem(http);
     }
 
     private static async Task<IResult> SubmitSetup(Guid id, SubmitSetupRequest request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
@@ -91,12 +91,12 @@ public static class GameEndpoints
 
     // A session's history: its turns as a cursor feed by step, and its status transitions (few, and bounded).
     private static async Task<IResult> GetSessionHistory(
-        Guid id, IMediator mediator, CancellationToken ct,
+        Guid id, IMediator mediator, HttpContext http, CancellationToken ct,
         [FromQuery] int limit = ListLimits.DefaultLimit, [FromQuery] string? before = null, [FromQuery] string? after = null,
         [FromQuery] string? sort = null)
     {
-        var (turns, states) = await mediator.Send(new GetSessionHistoryQuery(id, new CursorPageRequest(limit, before, after, sort)), ct);
-        return Results.Ok(new { turns, states });
+        var result = await mediator.Send(new GetSessionHistoryQuery(id, new CursorPageRequest(limit, before, after, sort)), ct);
+        return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem(http);
     }
 
     private static async Task<IResult> ForceFinish(

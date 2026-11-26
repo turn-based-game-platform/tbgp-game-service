@@ -21,8 +21,9 @@ public sealed class SubmitSetupCommandHandler(
 {
     public async Task<Result> Handle(SubmitSetupCommand cmd, CancellationToken ct)
     {
+        // A session that is not the caller's is answered as a missing one: the answer never tells that it exists.
         var session = await sessionRepo.GetByIdAsync(cmd.SessionId, ct);
-        if (session is null)
+        if (session is null || !session.HasParticipant(cmd.PlayerId))
         {
             return DomainErrors.GameSession.NotFound(cmd.SessionId);
         }

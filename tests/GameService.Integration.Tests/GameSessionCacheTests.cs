@@ -8,6 +8,7 @@ using Platform.Shared.Kernel.Paging;
 using TurnBasedGame.GameService.Application.Commands.MakeTurn;
 using TurnBasedGame.GameService.Application.Queries.GetSession;
 using TurnBasedGame.GameService.Domain.Entities;
+using TurnBasedGame.GameService.Domain.Errors;
 using TurnBasedGame.GameService.Domain.Games;
 using TurnBasedGame.GameService.Domain.Repositories;
 
@@ -38,8 +39,8 @@ public sealed class GameSessionCacheTests : GameWebAppTestBase
         var first = await handler.Handle(new GetSessionQuery(session.Id, inviter), default);
         var second = await handler.Handle(new GetSessionQuery(session.Id, inviter), default);
 
-        first.Should().NotBeNull();
-        second!.Id.Should().Be(session.Id);
+        first.IsSuccess.Should().BeTrue();
+        second.Value.Id.Should().Be(session.Id);
         repo.GetByIdCalls.Should().Be(1, "the second read must come from the cache");
     }
 
@@ -54,12 +55,12 @@ public sealed class GameSessionCacheTests : GameWebAppTestBase
         await handler.Handle(new GetSessionQuery(missing, Guid.CreateVersion7()), default);
         var again = await handler.Handle(new GetSessionQuery(missing, Guid.CreateVersion7()), default);
 
-        again.Should().BeNull();
+        again.Errors.Should().ContainSingle().Which.Code.Should().Be(DomainErrors.GameSession.NotFoundCode);
         repo.GetByIdCalls.Should().Be(2, "a session the database does not have is asked for again");
     }
 
     [Test]
-    public async Task Non_participant_gets_null_even_when_session_is_cached()
+    public async Task Non_participant_is_not_found_even_when_session_is_cached()
     {
         var inviter = Guid.CreateVersion7();
         var session = NewSession(inviter, Guid.CreateVersion7());
@@ -68,7 +69,8 @@ public sealed class GameSessionCacheTests : GameWebAppTestBase
         await handler.Handle(new GetSessionQuery(session.Id, inviter), default);               // participant → caches
         var stranger = await handler.Handle(new GetSessionQuery(session.Id, Guid.CreateVersion7()), default);
 
-        stranger.Should().BeNull("a non-participant must get 404 even when the session is cached");
+        stranger.Errors.Should().ContainSingle().Which.Code.Should().Be(DomainErrors.GameSession.NotFoundCode,
+            "a non-participant is answered as for a missing session even when the session is cached");
     }
 
     [Test]
