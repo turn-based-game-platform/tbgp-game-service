@@ -16,6 +16,10 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
     public const string GameTypeKey = "reversi";
     public const int DefaultSize = 8;
 
+    // The board is even-sided (the four centre discs need a centre); the smallest that leaves a game, and the largest played.
+    public const int MinSize = 4;
+    public const int MaxSize = 16;
+
     private const string Black = "B";
     private const string White = "W";
 
@@ -40,8 +44,8 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
         var size = proposal is null || proposal.BoardSize == 0 ? DefaultSize : proposal.BoardSize;
         if (!IsPlayable(size))
         {
-            throw GameRefusal.Illegal(ReversiErrors.InvalidConfig, "Board size must be an even number between 4 and 16.",
-                new Dictionary<string, object> { ["min"] = 4, ["max"] = 16 });
+            throw GameRefusal.Illegal(ReversiErrors.InvalidConfig, $"Board size must be an even number between {MinSize} and {MaxSize}.",
+                new Dictionary<string, object> { ["min"] = MinSize, ["max"] = MaxSize });
         }
 
         return JsonSerializer.SerializeToElement(new ReversiConfig(size), jsonOptions);
@@ -161,7 +165,7 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
         return move;
     }
 
-    private static bool IsPlayable(int size) => size is >= 4 and <= 16 && size % 2 == 0;
+    private static bool IsPlayable(int size) => size is >= MinSize and <= MaxSize && size % 2 == 0;
 
     private static DomainException InvalidMove()
         => GameRefusal.Illegal(ReversiErrors.InvalidMove, "Move payload must be a JSON object with 'row' and 'col'.");
