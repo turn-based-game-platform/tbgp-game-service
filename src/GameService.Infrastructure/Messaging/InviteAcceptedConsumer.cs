@@ -7,6 +7,7 @@ using TurnBasedGame.GameService.Application.Logging;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Games;
 using TurnBasedGame.GameService.Domain.Repositories;
+using TurnBasedGame.GameService.Infrastructure.Data;
 
 namespace TurnBasedGame.GameService.Infrastructure.Messaging;
 
@@ -23,6 +24,7 @@ namespace TurnBasedGame.GameService.Infrastructure.Messaging;
 /// </summary>
 public sealed class InviteAcceptedConsumer(
     IGameSessionRepository sessionRepo,
+    GameDbContext db,
     IGameProcessorRegistry processorRegistry,
     TimeProvider clock,
     ILogger<InviteAcceptedConsumer> logger) : IConsumer<InviteAcceptedEvent>
@@ -68,8 +70,9 @@ public sealed class InviteAcceptedConsumer(
             return;
         }
 
+        // A consumer is no command, so no pipeline saves for it: its unit of work is the context's one save.
         await sessionRepo.AddAsync(session, context.CancellationToken);
-        await sessionRepo.SaveChangesAsync(context.CancellationToken);
+        await db.SaveChangesAsync(context.CancellationToken);
 
         // A game with a setup phase starts later, when the last player's setup arrives.
         if (session.Status == GameSessionStatus.InProgress)

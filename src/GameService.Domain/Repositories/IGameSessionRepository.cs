@@ -32,6 +32,7 @@ public interface IGameSessionRepository
     /// that makes creating one idempotent under at-least-once delivery.
     /// </summary>
     Task<bool> ExistsForOriginAsync(GameSessionOriginType originType, Guid originId, CancellationToken ct = default);
+
+    /// <summary>Adds a new session; the caller's unit of work (the context's one save) writes it.</summary>
     Task AddAsync(GameSession session, CancellationToken ct = default);
-    Task SaveChangesAsync(CancellationToken ct = default);
 }

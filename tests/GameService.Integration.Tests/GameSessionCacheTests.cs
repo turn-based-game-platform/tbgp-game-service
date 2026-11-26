@@ -119,8 +119,6 @@ public sealed class GameSessionCacheTests : GameWebAppTestBase
             => Task.FromResult(session.OriginType == originType && session.OriginId == originId);
 
         public Task AddAsync(GameSession toAdd, CancellationToken ct = default) => Task.CompletedTask;
-
-        public Task SaveChangesAsync(CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class StubRegistry : IGameProcessorRegistry
