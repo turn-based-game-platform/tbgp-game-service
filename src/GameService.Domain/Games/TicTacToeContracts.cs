@@ -7,7 +7,7 @@ namespace TurnBasedGame.GameService.Domain.Games;
 // front-end driver and the service tests build against. No hidden information in this game. A move
 // is read whole or refused: an unknown field or a missing coordinate fails it.
 
-/// <summary>The initiator's proposal: the board size (default 3). Seats (X / O) come from the session.</summary>
+/// <summary>The initiator's proposal: the board size (3..10, default 3). Seats (X / O) come from the session.</summary>
 public sealed record TicTacToeProposal(int BoardSize);
 
 /// <summary>Creation config: board size + which player is X (moves first) vs O.</summary>

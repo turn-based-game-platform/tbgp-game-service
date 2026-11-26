@@ -41,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The probes are logged at Debug** (`Platform.Shared.*` **1.29.0**): a container's health check asks twice a minute.
 - The invite consumer lives in the infrastructure: the application layer refers to no broker and no event contract; the
   consumer saves its own context, and the session repository is no unit of work. Reversi's board limits are constants.
+- **A Tic-Tac-Toe board is 3 to 10 cells a side** (`TicTacToeProcessor.MinBoardSize`, `MaxBoardSize`): any positive size
+  was taken before — below three it is no game, and a board of a thousand a side would have been journaled whole on
+  every turn. A proposal outside the limits is refused with `TicTacToe.InvalidConfig`.
 
 ### Fixed
 

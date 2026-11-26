@@ -63,6 +63,22 @@ public sealed class TicTacToeProcessorTests
         config.BoardSize.Should().Be(TicTacToeProcessor.DefaultBoardSize);
     }
 
+    [TestCase(2)]
+    [TestCase(11)]
+    [TestCase(1000)]
+    public void CreateConfig_aSizeTheGameIsNotPlayedOn_isRefused(int size)
+    {
+        // A board too small to be a game, or so large that every turn journals a huge board, is refused at creation.
+        var act = () => _p.CreateConfig(J(new TicTacToeProposal(size)), [X, O]);
+
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidConfig");
+    }
+
+    [TestCase(3)]
+    [TestCase(10)]
+    public void CreateConfig_aSizeWithinTheLimits_isKept(int size)
+        => _p.CreateConfig(J(new TicTacToeProposal(size)), [X, O]).Deserialize<TicTacToeConfig>(Json)!.BoardSize.Should().Be(size);
+
     [Test]
     public void CreateConfig_aNegativeSize_isRefused_notReplacedByTheDefault()
     {

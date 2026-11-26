@@ -14,6 +14,11 @@ public sealed class TicTacToeProcessor(JsonSerializerOptions jsonOptions) : IGam
     public const string GameTypeKey = "tictactoe";
     public const int DefaultBoardSize = 3;
 
+    // A line fills the board's side: below three it is no game, and past ten a line is all but impossible while every
+    // turn journals the whole board.
+    public const int MinBoardSize = 3;
+    public const int MaxBoardSize = 10;
+
     public string GameType => GameTypeKey;
 
     public bool RequiresSetup => false;
@@ -24,12 +29,13 @@ public sealed class TicTacToeProcessor(JsonSerializerOptions jsonOptions) : IGam
         GameProposal.RequirePlayers(participantIds, 2, TicTacToeErrors.PlayerCount);
         var proposal = GameProposal.Read<TicTacToeProposal>(proposedConfig, jsonOptions, TicTacToeErrors.InvalidConfig);
 
-        // No size (zero) takes the default; a size given is the one played — a negative one is refused, not replaced.
+        // No size (zero) takes the default; a size given is the one played — one outside the limits is refused, not replaced.
         var size = proposal is null || proposal.BoardSize == 0 ? DefaultBoardSize : proposal.BoardSize;
-        if (size < 0)
+        if (!IsPlayable(size))
         {
-            throw GameRefusal.Illegal(TicTacToeErrors.InvalidConfig, "Board size must be positive.",
-                new Dictionary<string, object> { ["size"] = size });
+            throw GameRefusal.Illegal(TicTacToeErrors.InvalidConfig,
+                $"Board size must be between {MinBoardSize} and {MaxBoardSize}.",
+                new Dictionary<string, object> { ["min"] = MinBoardSize, ["max"] = MaxBoardSize });
         }
 
         return JsonSerializer.SerializeToElement(new TicTacToeConfig(size, participantIds[0], participantIds[1]), jsonOptions);
@@ -117,13 +123,15 @@ public sealed class TicTacToeProcessor(JsonSerializerOptions jsonOptions) : IGam
             throw MissingConfig();
         }
 
-        if (parsed is null || parsed.BoardSize <= 0 || parsed.XPlayerId == Guid.Empty || parsed.OPlayerId == Guid.Empty)
+        if (parsed is null || !IsPlayable(parsed.BoardSize) || parsed.XPlayerId == Guid.Empty || parsed.OPlayerId == Guid.Empty)
         {
             throw MissingConfig();
         }
 
         return parsed;
     }
+
+    private static bool IsPlayable(int size) => size is >= MinBoardSize and <= MaxBoardSize;
 
     // The session's stored config is the server's, built at creation: one that cannot be read is a state the game cannot
     // be played from (409), not a move the player got wrong.
