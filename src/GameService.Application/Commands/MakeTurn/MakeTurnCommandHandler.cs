@@ -14,6 +14,7 @@ public sealed class MakeTurnCommandHandler(
     IGameSessionRepository sessionRepo,
     IGameProcessorRegistry processorRegistry,
     ICacheEvictionCollector cacheEviction,
+    TimeProvider clock,
     ILogger<MakeTurnCommandHandler> logger)
     : IRequestHandler<MakeTurnCommand, Result>
 {
@@ -31,7 +32,7 @@ public sealed class MakeTurnCommandHandler(
         }
 
         var processor = processorRegistry.Get(session.GameType);
-        var result = session.MakeTurn(processor, cmd.PlayerId, cmd.Action);
+        var result = session.MakeTurn(processor, cmd.PlayerId, cmd.Action, clock.GetUtcNow().UtcDateTime);
         if (result.IsSuccess)
         {
             cacheEviction.Evict(GameSessionCacheKeys.ById(cmd.SessionId));

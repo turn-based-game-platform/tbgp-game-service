@@ -64,7 +64,7 @@ public abstract class GameWebAppTestBase
 
     /// <summary>
     /// Seeds a 2-player session of the given game with the app's own (DI-registered, policy-configured)
-    /// processor; games with a setup phase are left in Setup.
+    /// processor, at the app's clock; games with a setup phase are left in Setup.
     /// </summary>
     protected async Task<GameSession> SeedSessionAsync(string gameType, JsonElement proposal, Guid inviterId, Guid inviteeId)
     {
@@ -72,8 +72,9 @@ public abstract class GameWebAppTestBase
         var repo = scope.ServiceProvider.GetRequiredService<IGameSessionRepository>();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
         var processor = scope.ServiceProvider.GetRequiredService<IGameProcessorRegistry>().Get(gameType);
+        var now = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
 
-        var session = GameSession.CreateFromInvite(processor, Guid.CreateVersion7(), proposal, inviterId, inviteeId);
+        var session = GameSession.CreateFromInvite(processor, Guid.CreateVersion7(), proposal, inviterId, inviteeId, now);
         await repo.AddAsync(session, CancellationToken.None);
         await db.SaveChangesAsync();
         return session;

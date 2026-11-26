@@ -35,7 +35,7 @@ public sealed class TurnHistory : Entity<Guid>
 
     private TurnHistory(
         Guid id, Guid gameSessionId, int stepNumber, Guid actedByParticipantId, string actionType, JsonElement? move,
-        JsonElement boardStateAfter, Guid? nextTurnParticipantId) : base(id)
+        JsonElement boardStateAfter, Guid? nextTurnParticipantId, DateTime occurredAtUtc) : base(id)
     {
         GameSessionId = gameSessionId;
         StepNumber = stepNumber;
@@ -44,18 +44,18 @@ public sealed class TurnHistory : Entity<Guid>
         ActionPayload = move;
         BoardStateAfter = boardStateAfter;
         NextTurnParticipantId = nextTurnParticipantId;
-        OccurredAtUtc = DateTime.UtcNow;
+        OccurredAtUtc = occurredAtUtc;
     }
 
     /// <summary>
-    /// Journals a turn: its action, the move as the processor read it (<see cref="Games.TurnResult.Move"/>), the board
-    /// it produced and whose turn came next.
+    /// Journals a turn made at <paramref name="occurredAtUtc"/>: its action, the move as the processor read it
+    /// (<see cref="Games.TurnResult.Move"/>), the board it produced and whose turn came next.
     /// </summary>
     public static TurnHistory Record(
         Guid gameSessionId, int stepNumber, Guid actedByParticipantId, string actionType, JsonElement? move,
-        JsonElement boardStateAfter, Guid? nextTurnParticipantId)
+        JsonElement boardStateAfter, Guid? nextTurnParticipantId, DateTime occurredAtUtc)
         => new(GuidV7.NewGuid(), gameSessionId, stepNumber, actedByParticipantId, actionType, move, boardStateAfter,
-            nextTurnParticipantId);
+            nextTurnParticipantId, occurredAtUtc);
 
     public void MarkSuperseded() => IsSuperseded = true;
 }

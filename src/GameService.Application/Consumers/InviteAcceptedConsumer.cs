@@ -19,6 +19,7 @@ namespace TurnBasedGame.GameService.Application.Consumers;
 public sealed class InviteAcceptedConsumer(
     IGameSessionRepository sessionRepo,
     IGameProcessorRegistry processorRegistry,
+    TimeProvider clock,
     ILogger<InviteAcceptedConsumer> logger) : IConsumer<InviteAcceptedEvent>
 {
     public async Task Consume(ConsumeContext<InviteAcceptedEvent> context)
@@ -37,7 +38,8 @@ public sealed class InviteAcceptedConsumer(
         var proposal = ReadProposal(msg.ProposedConfig);
         var processor = processorRegistry.Get(GameTypeOf(proposal));
 
-        var session = GameSession.CreateFromInvite(processor, msg.InviteId, proposal, msg.InviterId, msg.InviteeId);
+        var session = GameSession.CreateFromInvite(
+            processor, msg.InviteId, proposal, msg.InviterId, msg.InviteeId, clock.GetUtcNow().UtcDateTime);
 
         await sessionRepo.AddAsync(session, context.CancellationToken);
         await sessionRepo.SaveChangesAsync(context.CancellationToken);

@@ -80,7 +80,7 @@ public sealed class PlayGameScenarioTests
         var inviteeId = Guid.CreateVersion7();
 
         // Create session (as InviteAcceptedConsumer would).
-        var session = GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviterId, inviteeId);
+        var session = GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviterId, inviteeId, DateTime.UtcNow);
         await repo.AddAsync(session, CancellationToken.None);
         await db.SaveChangesAsync();
 
@@ -126,7 +126,7 @@ public sealed class PlayGameScenarioTests
         var inviterId = Guid.CreateVersion7();
         var inviteeId = Guid.CreateVersion7();
 
-        var session = GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviterId, inviteeId);
+        var session = GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviterId, inviteeId, DateTime.UtcNow);
         await repo.AddAsync(session, CancellationToken.None);
         await db.SaveChangesAsync();
 
@@ -149,7 +149,7 @@ public sealed class PlayGameScenarioTests
         var inviteeId = Guid.CreateVersion7();
         var adminId = Guid.CreateVersion7();
 
-        var session = GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviterId, inviteeId);
+        var session = GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviterId, inviteeId, DateTime.UtcNow);
         await repo.AddAsync(session, CancellationToken.None);
         await db.SaveChangesAsync();
 
@@ -178,7 +178,7 @@ public sealed class PlayGameScenarioTests
         {
             var repo = scope.ServiceProvider.GetRequiredService<IGameSessionRepository>();
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            var session = GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviterId, inviteeId);
+            var session = GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviterId, inviteeId, DateTime.UtcNow);
             await repo.AddAsync(session, CancellationToken.None);
             await db.SaveChangesAsync();
             sessionId = session.Id;

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Time.Testing;
 using NUnit.Framework;
 using TurnBasedGame.Contracts.ChatService;
 using Platform.Shared.Infrastructure;
@@ -28,6 +29,7 @@ namespace TurnBasedGame.GameService.Integration.Tests;
 [TestFixture]
 public sealed class InviteAcceptedConsumerTests
 {
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2030, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private ServiceProvider _provider = null!;
     private ITestHarness _harness = null!;
 
@@ -46,6 +48,7 @@ public sealed class InviteAcceptedConsumerTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddPlatformJson();
         services.AddGameInfrastructure(configuration);
+        services.AddSingleton<TimeProvider>(_clock);
         services.AddScoped<ICurrentUserProvider, TestCurrentUserProvider>();
         services.AddMassTransitTestHarness(cfg => cfg.AddConsumer<InviteAcceptedConsumer>());
 
@@ -102,6 +105,34 @@ public sealed class InviteAcceptedConsumerTests
         session.Participants.Should().HaveCount(2);
         session.Participants.Select(p => p.PlayerId).Should().Contain(new[] { inviterId, inviteeId });
         session.CurrentTurnParticipantId.Should().Be(inviterId, "the inviter moves first");
+    }
+
+    [Test]
+    public async Task InviteAccepted_ShouldStartTheSessionAtTheServicesClock()
+    {
+        var inviteId = Guid.CreateVersion7();
+        var now = _clock.GetUtcNow().UtcDateTime;
+
+        TestLog.Act("an accepted invite arrives");
+        await _harness.Bus.Publish(new InviteAcceptedEvent
+        {
+            EventId = Guid.CreateVersion7(),
+            OccurredAtUtc = DateTime.UtcNow,
+            CorrelationId = Guid.CreateVersion7(),
+            InviteId = inviteId,
+            ConversationId = Guid.CreateVersion7(),
+            InviterId = Guid.CreateVersion7(),
+            InviteeId = Guid.CreateVersion7(),
+            ProposedConfig = "{}"
+        });
+        var session = await WaitForSessionAsync(inviteId, TimeSpan.FromSeconds(10));
+
+        TestLog.Assert("created and started at the clock's now, not the machine's");
+        session.Should().NotBeNull();
+        session!.CreatedAtUtc.Should().Be(now);
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        (await db.SessionStateHistory.SingleAsync(s => s.GameSessionId == session.Id)).OccurredAtUtc.Should().Be(now);
     }
 
     [Test]

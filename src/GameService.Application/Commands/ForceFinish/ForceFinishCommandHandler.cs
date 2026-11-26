@@ -13,6 +13,7 @@ namespace TurnBasedGame.GameService.Application.Commands.ForceFinish;
 public sealed class ForceFinishCommandHandler(
     IGameSessionRepository sessionRepo,
     ICacheEvictionCollector cacheEviction,
+    TimeProvider clock,
     ILogger<ForceFinishCommandHandler> logger)
     : IRequestHandler<ForceFinishCommand, Result>
 {
@@ -34,7 +35,7 @@ public sealed class ForceFinishCommandHandler(
             _ => null // Aborted: the aggregate records its default no-result outcome.
         };
 
-        var result = session.ForceFinish(cmd.AdminId, outcome);
+        var result = session.ForceFinish(cmd.AdminId, clock.GetUtcNow().UtcDateTime, outcome);
         if (result.IsSuccess)
         {
             cacheEviction.Evict(GameSessionCacheKeys.ById(cmd.SessionId));

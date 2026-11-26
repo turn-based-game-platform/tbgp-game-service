@@ -15,6 +15,7 @@ public sealed class SubmitSetupCommandHandler(
     IGameSessionRepository sessionRepo,
     IGameProcessorRegistry processorRegistry,
     ICacheEvictionCollector cacheEviction,
+    TimeProvider clock,
     ILogger<SubmitSetupCommandHandler> logger)
     : IRequestHandler<SubmitSetupCommand, Result>
 {
@@ -27,7 +28,7 @@ public sealed class SubmitSetupCommandHandler(
         }
 
         var processor = processorRegistry.Get(session.GameType);
-        var result = session.SubmitSetup(processor, cmd.PlayerId, cmd.Setup);
+        var result = session.SubmitSetup(processor, cmd.PlayerId, cmd.Setup, clock.GetUtcNow().UtcDateTime);
         if (result.IsSuccess)
         {
             cacheEviction.Evict(GameSessionCacheKeys.ById(cmd.SessionId));

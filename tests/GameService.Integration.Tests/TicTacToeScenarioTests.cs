@@ -168,7 +168,8 @@ public sealed class TicTacToeScenarioTests
         var processor = scope.ServiceProvider.GetRequiredService<IGameProcessorRegistry>().Get(TicTacToeProcessor.GameTypeKey);
 
         var session = GameSession.CreateFromInvite(
-            processor, Guid.CreateVersion7(), JsonSerializer.SerializeToElement(new TicTacToeProposal(3), _json), xPlayerId, oPlayerId);
+            processor, Guid.CreateVersion7(), JsonSerializer.SerializeToElement(new TicTacToeProposal(3), _json), xPlayerId, oPlayerId,
+            DateTime.UtcNow);
         await repo.AddAsync(session, CancellationToken.None);
         await db.SaveChangesAsync();
         return session.Id;

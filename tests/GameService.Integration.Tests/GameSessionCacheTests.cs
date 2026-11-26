@@ -24,7 +24,7 @@ public sealed class GameSessionCacheTests : GameWebAppTestBase
     private IPlatformCache Cache => Factory.Services.GetRequiredService<IPlatformCache>();
 
     private static GameSession NewSession(Guid inviter, Guid invitee) =>
-        GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviter, invitee);
+        GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviter, invitee, DateTime.UtcNow);
 
     [Test]
     public async Task GetSession_second_read_is_served_from_cache()
@@ -79,7 +79,8 @@ public sealed class GameSessionCacheTests : GameWebAppTestBase
         var cache = Cache;
         var collector = new CacheEvictionCollector(cache);
         var read = new GetSessionQueryHandler(repo, new StubRegistry(), cache);
-        var makeTurn = new MakeTurnCommandHandler(repo, new StubRegistry(), collector, NullLogger<MakeTurnCommandHandler>.Instance);
+        var makeTurn = new MakeTurnCommandHandler(
+            repo, new StubRegistry(), collector, TimeProvider.System, NullLogger<MakeTurnCommandHandler>.Instance);
 
         await read.Handle(new GetSessionQuery(session.Id, inviter), default);                   // caches
 
