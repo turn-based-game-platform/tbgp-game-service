@@ -7,14 +7,16 @@ using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Games;
 using TurnBasedGame.GameService.Domain.Repositories;
 
-namespace TurnBasedGame.GameService.Application.Consumers;
+namespace TurnBasedGame.GameService.Infrastructure.Messaging;
 
 /// <summary>
 /// Consumes <c>chat-service.invite-accepted</c> and creates a GameSession with the two participants.
 /// The invite's ProposedConfig selects the game (<c>gameType</c>, default the stub) and carries the
-/// initiator's options; the game's processor turns them into the creation config. The
-/// GameSessionStarted event is raised by the aggregate and published via Outbox. Idempotent by the invite:
-/// one accepted invite creates one session, however often it is delivered.
+/// initiator's options; the game's processor turns them into the creation config. The aggregate raises
+/// GameSessionStarted when the game starts — at once, or for a game with a setup phase when the last setup
+/// arrives — and it leaves through the outbox. Idempotent by the invite: one accepted invite creates one
+/// session, however often it is delivered. It lives with the bus, in the infrastructure: the application
+/// layer knows no broker.
 /// </summary>
 public sealed class InviteAcceptedConsumer(
     IGameSessionRepository sessionRepo,

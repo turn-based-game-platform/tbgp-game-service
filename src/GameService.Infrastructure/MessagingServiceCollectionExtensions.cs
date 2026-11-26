@@ -4,8 +4,8 @@ using Microsoft.Extensions.DependencyInjection;
 using TurnBasedGame.Contracts.ChatService;
 using TurnBasedGame.Contracts.GameService;
 using Platform.Shared.Messaging;
-using TurnBasedGame.GameService.Application.Consumers;
 using TurnBasedGame.GameService.Infrastructure.Data;
+using TurnBasedGame.GameService.Infrastructure.Messaging;
 
 namespace TurnBasedGame.GameService.Infrastructure;
 

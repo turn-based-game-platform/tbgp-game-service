@@ -13,12 +13,12 @@ using Platform.Shared.Infrastructure;
 using Platform.Shared.Kernel.Abstractions;
 using Platform.Shared.Testing;
 using Platform.Shared.Web;
-using TurnBasedGame.GameService.Application.Consumers;
 using TurnBasedGame.GameService.Application.Logging;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Games;
 using TurnBasedGame.GameService.Infrastructure;
 using TurnBasedGame.GameService.Infrastructure.Data;
+using TurnBasedGame.GameService.Infrastructure.Messaging;
 
 namespace TurnBasedGame.GameService.Integration.Tests;
 
