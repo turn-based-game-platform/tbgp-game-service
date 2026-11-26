@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using NUnit.Framework;
+using Platform.Shared.Kernel.Primitives;
 using Platform.Shared.Kernel.Serialization;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Events;
@@ -167,6 +168,33 @@ public sealed class GameSessionStateMachineTests
         result.Errors[0].Code.Should().Be("Stub.InvalidAction");
         session.CurrentStepNumber.Should().Be(0);
         session.TurnHistory.Should().BeEmpty();
+    }
+
+    [TestCase(DomainErrorKind.Validation)]
+    [TestCase(DomainErrorKind.Conflict)]
+    public void MakeTurn_ShouldAnswerWithTheKindTheProcessorRefusedWith(DomainErrorKind kind)
+    {
+        var processor = new RefusingProcessor(kind, requiresSetup: false);
+        var session = NewSession(processor);
+
+        var result = session.MakeTurn(processor, InviterId, TurnAction.EndTurn, Now);
+
+        result.Errors.Should().ContainSingle()
+            .Which.Should().Match<Error>(e => e.Code == RefusingProcessor.Code && e.Kind == kind,
+                "an illegal move is the game's 422, a state it cannot take a turn in its 409");
+    }
+
+    [TestCase(DomainErrorKind.Validation)]
+    [TestCase(DomainErrorKind.Conflict)]
+    public void SubmitSetup_ShouldAnswerWithTheKindTheProcessorRefusedWith(DomainErrorKind kind)
+    {
+        var processor = new RefusingProcessor(kind, requiresSetup: true);
+        var session = NewSession(processor);
+
+        var result = session.SubmitSetup(processor, InviterId, EmptyJson.Object, Now);
+
+        result.Errors.Should().ContainSingle()
+            .Which.Should().Match<Error>(e => e.Code == RefusingProcessor.Code && e.Kind == kind);
     }
 
     [Test]
@@ -453,6 +481,21 @@ public sealed class GameSessionStateMachineTests
                 ? new(winner, IsFinished: true, NewBoardState: state.BoardState, Move: null,
                     Outcome: GameOutcome.SingleWinner(winner, state.ParticipantIds.Where(p => p != winner)))
                 : new(NextOf(state, playerId), IsFinished: false, NewBoardState: state.BoardState, Move: null);
+    }
+
+    /// <summary>Processor that refuses every turn and every setup with one code, of the kind it is given.</summary>
+    private sealed class RefusingProcessor(DomainErrorKind kind, bool requiresSetup) : IGameProcessor
+    {
+        public const string Code = "Refusing.Refused";
+
+        public string GameType => "refusing-stub";
+        public bool RequiresSetup => requiresSetup;
+        public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds) => EmptyJson.Object;
+        public SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId) => throw Refusal();
+        public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId) => throw Refusal();
+        public JsonElement GetPlayerView(GameState state, Guid targetPlayerId) => EmptyJson.Object;
+
+        private DomainException Refusal() => new(Code, "Refused.", kind: kind);
     }
 
     private static Guid NextOf(GameState state, Guid playerId)

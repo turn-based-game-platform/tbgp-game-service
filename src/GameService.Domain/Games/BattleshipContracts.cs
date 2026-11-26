@@ -38,3 +38,27 @@ public sealed record BattleshipOpponentBoard(IReadOnlyList<BattleshipShotResult>
 
 /// <summary>A shot I fired at the opponent and whether it hit.</summary>
 public sealed record BattleshipShotResult(int Row, int Col, bool Hit);
+
+/// <summary>The codes Battleship refuses with — part of its contract: the client shows each by its code.</summary>
+public static class BattleshipErrors
+{
+    public const string PlayerCount = "Battleship.PlayerCount";
+    public const string InvalidConfig = "Battleship.InvalidConfig";
+    public const string InvalidSetup = "Battleship.InvalidSetup";
+    public const string InvalidShip = "Battleship.InvalidShip";
+    public const string OutOfBounds = "Battleship.OutOfBounds";
+    public const string Overlap = "Battleship.Overlap";
+    public const string Touching = "Battleship.Touching";
+    public const string WrongFleet = "Battleship.WrongFleet";
+    public const string InvalidAction = "Battleship.InvalidAction";
+    public const string NotReady = "Battleship.NotReady";
+    public const string InvalidMove = "Battleship.InvalidMove";
+    public const string AlreadyShot = "Battleship.AlreadyShot";
+}
+
+/// <summary>How a Battleship game ends (<see cref="GameOutcome.Reason"/>; a player's early end is <see cref="GameEndReasons.Finished"/>).</summary>
+public static class BattleshipEndReasons
+{
+    /// <summary>The opponent's whole fleet is sunk.</summary>
+    public const string AllShipsSunk = "AllShipsSunk";
+}

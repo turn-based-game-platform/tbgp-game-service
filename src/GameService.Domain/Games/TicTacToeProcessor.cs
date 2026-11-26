@@ -21,14 +21,14 @@ public sealed class TicTacToeProcessor(JsonSerializerOptions jsonOptions) : IGam
     // The first seat (the inviter) plays X and moves first; the second plays O.
     public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds)
     {
-        GameProposal.RequirePlayers(participantIds, 2, "TicTacToe");
+        GameProposal.RequirePlayers(participantIds, 2, TicTacToeErrors.PlayerCount);
         var proposal = GameProposal.Read<TicTacToeProposal>(proposedConfig, jsonOptions);
         var size = proposal is { BoardSize: > 0 } ? proposal.BoardSize : DefaultBoardSize;
         return JsonSerializer.SerializeToElement(new TicTacToeConfig(size, participantIds[0], participantIds[1]), jsonOptions);
     }
 
     public SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId)
-        => throw new DomainException("TicTacToe.NoSetup", "Tic-Tac-Toe has no setup phase; board size is creation config.");
+        => throw GameRefusal.Conflict(TicTacToeErrors.NoSetup, "Tic-Tac-Toe has no setup phase; board size is creation config.");
 
     // No hidden information: every player sees the full board, projected into the view contract.
     public JsonElement GetPlayerView(GameState state, Guid targetPlayerId)
@@ -44,12 +44,12 @@ public sealed class TicTacToeProcessor(JsonSerializerOptions jsonOptions) : IGam
         {
             // A player ending the game early, with no three-in-a-row, = abandon (no result).
             return new TurnResult(playerId, IsFinished: true, NewBoardState: state.BoardState, Move: null,
-                Outcome: GameOutcome.Aborted(state.ParticipantIds, "Finished"));
+                Outcome: GameOutcome.Aborted(state.ParticipantIds, GameEndReasons.Finished));
         }
 
-        if (action.Type != "Move")
+        if (action.Type != TurnAction.MoveType)
         {
-            throw new DomainException("TicTacToe.InvalidAction", $"Action '{action.Type}' is not supported.");
+            throw GameRefusal.Illegal(TicTacToeErrors.InvalidAction, $"Action '{action.Type}' is not supported.");
         }
 
         var config = ParseConfig(state.ConfigJson);
@@ -60,13 +60,13 @@ public sealed class TicTacToeProcessor(JsonSerializerOptions jsonOptions) : IGam
 
         if (move.Row < 0 || move.Row >= config.BoardSize || move.Col < 0 || move.Col >= config.BoardSize)
         {
-            throw new DomainException("TicTacToe.OutOfBounds", $"Move ({move.Row},{move.Col}) is out of bounds.",
+            throw GameRefusal.Illegal(TicTacToeErrors.OutOfBounds, $"Move ({move.Row},{move.Col}) is out of bounds.",
                 new Dictionary<string, object> { ["row"] = move.Row, ["col"] = move.Col, ["size"] = config.BoardSize });
         }
 
         if (board.Get(move.Row, move.Col) is not null)
         {
-            throw new DomainException("TicTacToe.CellOccupied", $"Cell ({move.Row},{move.Col}) is already occupied.",
+            throw GameRefusal.Illegal(TicTacToeErrors.CellOccupied, $"Cell ({move.Row},{move.Col}) is already occupied.",
                 new Dictionary<string, object> { ["row"] = move.Row, ["col"] = move.Col });
         }
 
@@ -79,13 +79,13 @@ public sealed class TicTacToeProcessor(JsonSerializerOptions jsonOptions) : IGam
             var winnerId = winner == "X" ? config.XPlayerId : config.OPlayerId;
             var losers = state.ParticipantIds.Where(p => p != winnerId);
             return new TurnResult(winnerId, IsFinished: true, NewBoardState: board.ToState(jsonOptions), Move: recorded,
-                Outcome: GameOutcome.SingleWinner(winnerId, losers, "ThreeInARow"));
+                Outcome: GameOutcome.SingleWinner(winnerId, losers, TicTacToeEndReasons.ThreeInARow));
         }
 
         if (board.IsFull())
         {
             return new TurnResult(playerId, IsFinished: true, NewBoardState: board.ToState(jsonOptions), Move: recorded,
-                Outcome: GameOutcome.Draw(state.ParticipantIds, "BoardFull"));
+                Outcome: GameOutcome.Draw(state.ParticipantIds, TicTacToeEndReasons.BoardFull));
         }
 
         var next = playerId == config.XPlayerId ? config.OPlayerId : config.XPlayerId;
@@ -96,7 +96,7 @@ public sealed class TicTacToeProcessor(JsonSerializerOptions jsonOptions) : IGam
     {
         if (config.IsEmptyJson())
         {
-            throw new DomainException("TicTacToe.MissingConfig", "Tic-Tac-Toe requires boardSize, xPlayerId and oPlayerId.");
+            throw MissingConfig();
         }
 
         TicTacToeConfig? parsed;
@@ -106,22 +106,27 @@ public sealed class TicTacToeProcessor(JsonSerializerOptions jsonOptions) : IGam
         }
         catch (JsonException)
         {
-            throw new DomainException("TicTacToe.MissingConfig", "Tic-Tac-Toe config must have boardSize, xPlayerId and oPlayerId.");
+            throw MissingConfig();
         }
 
         if (parsed is null || parsed.BoardSize <= 0 || parsed.XPlayerId == Guid.Empty || parsed.OPlayerId == Guid.Empty)
         {
-            throw new DomainException("TicTacToe.MissingConfig", "Tic-Tac-Toe requires boardSize, xPlayerId and oPlayerId.");
+            throw MissingConfig();
         }
 
         return parsed;
     }
 
+    // The session's stored config is the server's, built at creation: one that cannot be read is a state the game cannot
+    // be played from (409), not a move the player got wrong.
+    private static DomainException MissingConfig()
+        => GameRefusal.Conflict(TicTacToeErrors.MissingConfig, "Tic-Tac-Toe requires boardSize, xPlayerId and oPlayerId.");
+
     private TicTacToeMove ParseMove(JsonElement? payload)
     {
         if (payload is not { ValueKind: JsonValueKind.Object } move)
         {
-            throw new DomainException("TicTacToe.InvalidMove", "Move payload must be a JSON object with 'row' and 'col'.");
+            throw InvalidMove();
         }
 
         try
@@ -130,9 +135,12 @@ public sealed class TicTacToeProcessor(JsonSerializerOptions jsonOptions) : IGam
         }
         catch (JsonException)
         {
-            throw new DomainException("TicTacToe.InvalidMove", "Move payload must be a JSON object with 'row' and 'col'.");
+            throw InvalidMove();
         }
     }
+
+    private static DomainException InvalidMove()
+        => GameRefusal.Illegal(TicTacToeErrors.InvalidMove, "Move payload must be a JSON object with 'row' and 'col'.");
 }
 
 /// <summary>Board state: grid of marks (null = empty). Opaque server state, not the wire contract.</summary>

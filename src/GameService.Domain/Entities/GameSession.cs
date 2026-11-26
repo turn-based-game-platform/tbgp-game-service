@@ -139,9 +139,9 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
         }
         catch (DomainException ex)
         {
-            // A processor rejects a well-formed but illegal move → Validation (422). Carry the
-            // processor's code + parameters through so the frontend can localize with specifics.
-            return Result.Failure(new Error(ex.ErrorCode, ex.Message, ex.Parameters, DomainErrorKind.Validation));
+            // The processor's refusal as it gave it: an illegal move is its 422, a state it cannot take a turn in its
+            // 409. Its code + parameters go through so the frontend can localize with specifics.
+            return Result.Failure(ProcessorRefusal(ex));
         }
 
         CurrentStepNumber += 1;
@@ -197,9 +197,8 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
         }
         catch (DomainException ex)
         {
-            // A processor rejects an invalid setup → Validation (422). Carry the processor's code +
-            // parameters through so the frontend can localize with specifics.
-            return Result.Failure(new Error(ex.ErrorCode, ex.Message, ex.Parameters, DomainErrorKind.Validation));
+            // The processor's refusal as it gave it (an invalid setup is its 422), with its code + parameters.
+            return Result.Failure(ProcessorRefusal(ex));
         }
 
         BoardState = result.NewBoardState;
@@ -347,6 +346,10 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
             EndReason,
             _participants.Select(p => new ParticipantResult(p.PlayerId, p.Standing, p.Rank, p.Score)).ToList()));
     }
+
+    /// <summary>A processor's refusal as an error of the same code, parameters and kind (its kind is the answer).</summary>
+    private static Error ProcessorRefusal(DomainException refusal)
+        => new(refusal.ErrorCode, refusal.Message, refusal.Parameters, refusal.Kind);
 
     /// <summary>Builds the state snapshot handed to the processor.</summary>
     private GameState BuildState(Guid currentTurn)

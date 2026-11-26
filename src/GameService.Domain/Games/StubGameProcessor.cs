@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Platform.Shared.Kernel.Primitives;
 using TurnBasedGame.GameService.Domain.Entities;
 
 namespace TurnBasedGame.GameService.Domain.Games;
@@ -7,8 +6,8 @@ namespace TurnBasedGame.GameService.Domain.Games;
 /// <summary>
 /// Technical reference game: no rules. EndTurn passes the turn to the next participant
 /// (round-robin); Finish ends the session; any other action — a move among them — is refused, as the
-/// game has no moves. It has no contracts of its own, so it needs no JSON options: its config is empty
-/// and its state is passed through as-is.
+/// game has no moves. It has no shapes of its own (its contract — <c>StubContracts.cs</c> — is its codes), so it needs
+/// no JSON options: its config is empty and its state is passed through as-is.
 /// </summary>
 public sealed class StubGameProcessor : IGameProcessor
 {
@@ -21,7 +20,7 @@ public sealed class StubGameProcessor : IGameProcessor
     public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds) => EmptyJson.Object;
 
     public SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId)
-        => throw new DomainException("Stub.NoSetup", "The stub game has no setup phase.");
+        => throw GameRefusal.Conflict(StubErrors.NoSetup, "The stub game has no setup phase.");
 
     // No hidden information: every player sees the full board.
     public JsonElement GetPlayerView(GameState state, Guid targetPlayerId) => state.BoardState;
@@ -32,12 +31,12 @@ public sealed class StubGameProcessor : IGameProcessor
         {
             // The stub has no rules, so finishing yields no sporting result.
             return new TurnResult(playerId, IsFinished: true, NewBoardState: state.BoardState, Move: null,
-                Outcome: GameOutcome.Aborted(state.ParticipantIds, "StubFinish"));
+                Outcome: GameOutcome.Aborted(state.ParticipantIds, StubEndReasons.Finished));
         }
 
         if (action.Type != TurnAction.EndTurn.Type)
         {
-            throw new DomainException("Stub.InvalidAction", $"Action '{action.Type}' is not supported.");
+            throw GameRefusal.Illegal(StubErrors.InvalidAction, $"Action '{action.Type}' is not supported.");
         }
 
         var next = NextParticipant(state.ParticipantIds, playerId);

@@ -14,3 +14,25 @@ public sealed record ReversiMove([property: JsonRequired] int Row, [property: Js
 
 /// <summary>Per-player view (full board, no hidden info): row-major cells of "B" / "W" / null.</summary>
 public sealed record ReversiView(int Size, IReadOnlyList<string?> Cells);
+
+/// <summary>The codes Reversi refuses with — part of its contract: the client shows each by its code.</summary>
+public static class ReversiErrors
+{
+    public const string PlayerCount = "Reversi.PlayerCount";
+    public const string InvalidConfig = "Reversi.InvalidConfig";
+    public const string NoSetup = "Reversi.NoSetup";
+    public const string InvalidAction = "Reversi.InvalidAction";
+    public const string InvalidMove = "Reversi.InvalidMove";
+    public const string OutOfBounds = "Reversi.OutOfBounds";
+    public const string IllegalMove = "Reversi.IllegalMove";
+}
+
+/// <summary>How a Reversi game ends (<see cref="GameOutcome.Reason"/>; a player's early end is <see cref="GameEndReasons.Finished"/>).</summary>
+public static class ReversiEndReasons
+{
+    /// <summary>Neither can move and the discs are equal: a draw.</summary>
+    public const string EqualDiscs = "EqualDiscs";
+
+    /// <summary>Neither can move; the one with more discs wins.</summary>
+    public const string MoreDiscs = "MoreDiscs";
+}

@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Platform.Shared.Kernel.Primitives;
 
 namespace TurnBasedGame.GameService.Domain.Games;
 
@@ -30,12 +29,12 @@ internal static class GameProposal
         }
     }
 
-    /// <summary>Throws when the game is offered a seat count it cannot be played with.</summary>
-    public static void RequirePlayers(IReadOnlyList<Guid> participantIds, int count, string gamePrefix)
+    /// <summary>Refuses, with the game's own <paramref name="code"/>, a seat count the game cannot be played with.</summary>
+    public static void RequirePlayers(IReadOnlyList<Guid> participantIds, int count, string code)
     {
         if (participantIds.Count != count)
         {
-            throw new DomainException($"{gamePrefix}.PlayerCount", $"This game needs exactly {count} players.",
+            throw GameRefusal.Illegal(code, $"This game needs exactly {count} players.",
                 new Dictionary<string, object> { ["expected"] = count, ["actual"] = participantIds.Count });
         }
     }

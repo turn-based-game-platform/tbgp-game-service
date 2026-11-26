@@ -10,8 +10,11 @@ namespace TurnBasedGame.GameService.Domain.Entities;
 /// </summary>
 public sealed record TurnAction(string Type, JsonElement? Payload = null)
 {
+    /// <summary>The type of a move — the action that carries the game's move contract.</summary>
+    public const string MoveType = "Move";
+
     public static readonly TurnAction EndTurn = new("EndTurn");
     public static readonly TurnAction Finish = new("Finish");
 
-    public static TurnAction Move(JsonElement? payload) => new("Move", payload);
+    public static TurnAction Move(JsonElement? payload) => new(MoveType, payload);
 }

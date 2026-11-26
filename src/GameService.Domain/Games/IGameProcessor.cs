@@ -12,7 +12,12 @@ namespace TurnBasedGame.GameService.Domain.Games;
 /// here, never in the orchestrator. Everything crossing this boundary is structured JSON
 /// (<see cref="JsonElement"/>) in the game's own contracts, in and out; a processor (de)serializes them
 /// with the injected platform JSON policy (<see cref="JsonSerializerOptions"/> from <c>AddPlatformJson</c>),
-/// never with ad-hoc options of its own.
+/// never with ad-hoc options of its own. A processor refuses with a
+/// <see cref="Platform.Shared.Kernel.Primitives.DomainException"/> whose code is one of its contract's constants and
+/// whose kind is the answer: what the game's rules refuse (a move, a setup, an option) is
+/// <see cref="Platform.Shared.Kernel.Primitives.DomainErrorKind.Validation"/> (422), what the game's state cannot take
+/// now is <see cref="Platform.Shared.Kernel.Primitives.DomainErrorKind.Conflict"/> (409); the orchestrator answers with
+/// that kind as it is.
 /// </summary>
 public interface IGameProcessor
 {

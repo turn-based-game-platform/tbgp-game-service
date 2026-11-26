@@ -33,14 +33,14 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
     // Seats decide the colours (first = Black), so the config is just the board size.
     public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds)
     {
-        GameProposal.RequirePlayers(participantIds, 2, "Reversi");
+        GameProposal.RequirePlayers(participantIds, 2, ReversiErrors.PlayerCount);
         var proposal = GameProposal.Read<ReversiConfig>(proposedConfig, jsonOptions);
         var size = proposal is { BoardSize: > 0 } ? proposal.BoardSize : DefaultSize;
         return JsonSerializer.SerializeToElement(new ReversiConfig(size), jsonOptions);
     }
 
     public SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId)
-        => throw new DomainException("Reversi.NoSetup", "Reversi has no setup phase; board size is creation config.");
+        => throw GameRefusal.Conflict(ReversiErrors.NoSetup, "Reversi has no setup phase; board size is creation config.");
 
     // No hidden information: every player sees the full board, projected into the view contract.
     public JsonElement GetPlayerView(GameState state, Guid targetPlayerId)
@@ -56,12 +56,12 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
         if (action.Type == TurnAction.Finish.Type)
         {
             return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions), Move: null,
-                Outcome: GameOutcome.Aborted(state.ParticipantIds, "Finished"));
+                Outcome: GameOutcome.Aborted(state.ParticipantIds, GameEndReasons.Finished));
         }
 
-        if (action.Type != "Move")
+        if (action.Type != TurnAction.MoveType)
         {
-            throw new DomainException("Reversi.InvalidAction", $"Action '{action.Type}' is not supported.");
+            throw GameRefusal.Illegal(ReversiErrors.InvalidAction, $"Action '{action.Type}' is not supported.");
         }
 
         var color = ColorOf(state, playerId);
@@ -71,7 +71,7 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
         var flips = board.Flips(move.Row, move.Col, color);
         if (flips.Count == 0)
         {
-            throw new DomainException("Reversi.IllegalMove", $"Placing at ({move.Row},{move.Col}) flips nothing.",
+            throw GameRefusal.Illegal(ReversiErrors.IllegalMove, $"Placing at ({move.Row},{move.Col}) flips nothing.",
                 new Dictionary<string, object> { ["row"] = move.Row, ["col"] = move.Col });
         }
 
@@ -105,12 +105,12 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
         var white = board.Count(White);
         if (black == white)
         {
-            return GameOutcome.Draw(state.ParticipantIds, "EqualDiscs");
+            return GameOutcome.Draw(state.ParticipantIds, ReversiEndReasons.EqualDiscs);
         }
 
         var winnerColor = black > white ? Black : White;
         var winner = PlayerOf(state, winnerColor);
-        return GameOutcome.SingleWinner(winner, state.ParticipantIds.Where(p => p != winner), "MoreDiscs");
+        return GameOutcome.SingleWinner(winner, state.ParticipantIds.Where(p => p != winner), ReversiEndReasons.MoreDiscs);
     }
 
     private static string ColorOf(GameState state, Guid playerId)
@@ -126,7 +126,7 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
     {
         if (payload is not { ValueKind: JsonValueKind.Object } json)
         {
-            throw new DomainException("Reversi.InvalidMove", "Move payload must be a JSON object with 'row' and 'col'.");
+            throw InvalidMove();
         }
 
         ReversiMove? move;
@@ -136,22 +136,25 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
         }
         catch (JsonException)
         {
-            throw new DomainException("Reversi.InvalidMove", "Move payload must be a JSON object with 'row' and 'col'.");
+            throw InvalidMove();
         }
 
         if (move is null)
         {
-            throw new DomainException("Reversi.InvalidMove", "Move payload must be a JSON object with 'row' and 'col'.");
+            throw InvalidMove();
         }
 
         if (move.Row < 0 || move.Row >= size || move.Col < 0 || move.Col >= size)
         {
-            throw new DomainException("Reversi.OutOfBounds", $"Move ({move.Row},{move.Col}) is out of bounds.",
+            throw GameRefusal.Illegal(ReversiErrors.OutOfBounds, $"Move ({move.Row},{move.Col}) is out of bounds.",
                 new Dictionary<string, object> { ["row"] = move.Row, ["col"] = move.Col, ["size"] = size });
         }
 
         return move;
     }
+
+    private static DomainException InvalidMove()
+        => GameRefusal.Illegal(ReversiErrors.InvalidMove, "Move payload must be a JSON object with 'row' and 'col'.");
 
     /// <summary>Board state: size + a row-major grid of "B" / "W" / null. The opaque stored BoardState.</summary>
     private sealed class Board
@@ -258,7 +261,7 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
 
             if (size < 4 || size > 16 || size % 2 != 0)
             {
-                throw new DomainException("Reversi.InvalidConfig", "Board size must be an even number between 4 and 16.",
+                throw GameRefusal.Illegal(ReversiErrors.InvalidConfig, "Board size must be an even number between 4 and 16.",
                     new Dictionary<string, object> { ["min"] = 4, ["max"] = 16 });
             }
 
