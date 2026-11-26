@@ -22,8 +22,16 @@ public sealed class TicTacToeProcessor(JsonSerializerOptions jsonOptions) : IGam
     public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds)
     {
         GameProposal.RequirePlayers(participantIds, 2, TicTacToeErrors.PlayerCount);
-        var proposal = GameProposal.Read<TicTacToeProposal>(proposedConfig, jsonOptions);
-        var size = proposal is { BoardSize: > 0 } ? proposal.BoardSize : DefaultBoardSize;
+        var proposal = GameProposal.Read<TicTacToeProposal>(proposedConfig, jsonOptions, TicTacToeErrors.InvalidConfig);
+
+        // No size (zero) takes the default; a size given is the one played — a negative one is refused, not replaced.
+        var size = proposal is null || proposal.BoardSize == 0 ? DefaultBoardSize : proposal.BoardSize;
+        if (size < 0)
+        {
+            throw GameRefusal.Illegal(TicTacToeErrors.InvalidConfig, "Board size must be positive.",
+                new Dictionary<string, object> { ["size"] = size });
+        }
+
         return JsonSerializer.SerializeToElement(new TicTacToeConfig(size, participantIds[0], participantIds[1]), jsonOptions);
     }
 

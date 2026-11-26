@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -123,5 +124,11 @@ public sealed class GameSessionCacheTests : GameWebAppTestBase
     private sealed class StubRegistry : IGameProcessorRegistry
     {
         public IGameProcessor Get(string gameType) => new StubGameProcessor();
+
+        public bool TryGet(string gameType, [NotNullWhen(true)] out IGameProcessor? processor)
+        {
+            processor = new StubGameProcessor();
+            return true;
+        }
     }
 }

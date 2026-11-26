@@ -34,8 +34,16 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
     public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds)
     {
         GameProposal.RequirePlayers(participantIds, 2, ReversiErrors.PlayerCount);
-        var proposal = GameProposal.Read<ReversiConfig>(proposedConfig, jsonOptions);
-        var size = proposal is { BoardSize: > 0 } ? proposal.BoardSize : DefaultSize;
+        var proposal = GameProposal.Read<ReversiConfig>(proposedConfig, jsonOptions, ReversiErrors.InvalidConfig);
+
+        // No size (zero) takes the default; a size given is checked now, not stored to fail at the first move.
+        var size = proposal is null || proposal.BoardSize == 0 ? DefaultSize : proposal.BoardSize;
+        if (!IsPlayable(size))
+        {
+            throw GameRefusal.Illegal(ReversiErrors.InvalidConfig, "Board size must be an even number between 4 and 16.",
+                new Dictionary<string, object> { ["min"] = 4, ["max"] = 16 });
+        }
+
         return JsonSerializer.SerializeToElement(new ReversiConfig(size), jsonOptions);
     }
 
@@ -153,6 +161,8 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
         return move;
     }
 
+    private static bool IsPlayable(int size) => size is >= 4 and <= 16 && size % 2 == 0;
+
     private static DomainException InvalidMove()
         => GameRefusal.Illegal(ReversiErrors.InvalidMove, "Move payload must be a JSON object with 'row' and 'col'.");
 
@@ -240,32 +250,24 @@ public sealed class ReversiProcessor(JsonSerializerOptions jsonOptions) : IGameP
             return false;
         }
 
+        // The session's stored config is the server's, checked at creation: one that cannot be read, or holds a size the
+        // game cannot be played on, is a state the game cannot go on from (409) — never replaced by the default.
         private static int ReadSize(JsonElement config, JsonSerializerOptions jsonOptions)
         {
-            var size = DefaultSize;
-            if (!config.IsEmptyJson())
+            ReversiConfig? cfg;
+            try
             {
-                try
-                {
-                    var cfg = config.Deserialize<ReversiConfig>(jsonOptions);
-                    if (cfg is not null && cfg.BoardSize > 0)
-                    {
-                        size = cfg.BoardSize;
-                    }
-                }
-                catch (JsonException)
-                {
-                    // fall back to the default
-                }
+                cfg = config.Deserialize<ReversiConfig>(jsonOptions);
+            }
+            catch (JsonException)
+            {
+                throw StoredConfigUnplayable();
             }
 
-            if (size < 4 || size > 16 || size % 2 != 0)
-            {
-                throw GameRefusal.Illegal(ReversiErrors.InvalidConfig, "Board size must be an even number between 4 and 16.",
-                    new Dictionary<string, object> { ["min"] = 4, ["max"] = 16 });
-            }
-
-            return size;
+            return cfg is not null && IsPlayable(cfg.BoardSize) ? cfg.BoardSize : throw StoredConfigUnplayable();
         }
+
+        private static DomainException StoredConfigUnplayable()
+            => GameRefusal.Conflict(ReversiErrors.InvalidConfig, "The session's board size cannot be played on.");
     }
 }

@@ -27,8 +27,16 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
     public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds)
     {
         GameProposal.RequirePlayers(participantIds, 2, BattleshipErrors.PlayerCount);
-        var proposal = GameProposal.Read<BattleshipConfig>(proposedConfig, jsonOptions);
-        var size = proposal is { BoardSize: > 0 } ? proposal.BoardSize : MinSize;
+        var proposal = GameProposal.Read<BattleshipConfig>(proposedConfig, jsonOptions, BattleshipErrors.InvalidConfig);
+
+        // No size (zero) takes the minimum; a size given is checked now, not stored to fail at the first setup.
+        var size = proposal is null || proposal.BoardSize == 0 ? MinSize : proposal.BoardSize;
+        if (!IsPlayable(size))
+        {
+            throw GameRefusal.Illegal(BattleshipErrors.InvalidConfig, $"Board size must be between {MinSize} and {MaxSize}.",
+                new Dictionary<string, object> { ["min"] = MinSize, ["max"] = MaxSize });
+        }
+
         return JsonSerializer.SerializeToElement(new BattleshipConfig(size), jsonOptions);
     }
 
@@ -295,6 +303,8 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
         return shot;
     }
 
+    private static bool IsPlayable(int size) => size is >= MinSize and <= MaxSize;
+
     private static DomainException InvalidShot()
         => GameRefusal.Illegal(BattleshipErrors.InvalidMove, "Shot payload must be a JSON object with 'row' and 'col'.");
 
@@ -320,33 +330,25 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
 
         public JsonElement ToState(JsonSerializerOptions jsonOptions) => JsonSerializer.SerializeToElement(this, jsonOptions);
 
+        // The session's stored config is the server's, checked at creation: one that cannot be read, or holds a size the
+        // game cannot be played on, is a state the game cannot go on from (409) — never replaced by the default.
         private static int ReadSize(JsonElement config, JsonSerializerOptions jsonOptions)
         {
-            var size = MinSize;
-            if (!config.IsEmptyJson())
+            BattleshipConfig? cfg;
+            try
             {
-                try
-                {
-                    var cfg = config.Deserialize<BattleshipConfig>(jsonOptions);
-                    if (cfg is not null && cfg.BoardSize > 0)
-                    {
-                        size = cfg.BoardSize;
-                    }
-                }
-                catch (JsonException)
-                {
-                    // fall back to the default size
-                }
+                cfg = config.Deserialize<BattleshipConfig>(jsonOptions);
+            }
+            catch (JsonException)
+            {
+                throw StoredConfigUnplayable();
             }
 
-            if (size < MinSize || size > MaxSize)
-            {
-                throw GameRefusal.Illegal(BattleshipErrors.InvalidConfig, $"Board size must be between {MinSize} and {MaxSize}.",
-                    new Dictionary<string, object> { ["min"] = MinSize, ["max"] = MaxSize });
-            }
-
-            return size;
+            return cfg is not null && IsPlayable(cfg.BoardSize) ? cfg.BoardSize : throw StoredConfigUnplayable();
         }
+
+        private static DomainException StoredConfigUnplayable()
+            => GameRefusal.Conflict(BattleshipErrors.InvalidConfig, "The session's board size cannot be played on.");
     }
 
     private sealed class BsPlayer

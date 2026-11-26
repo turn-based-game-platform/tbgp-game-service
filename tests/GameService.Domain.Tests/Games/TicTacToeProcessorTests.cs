@@ -64,6 +64,22 @@ public sealed class TicTacToeProcessorTests
     }
 
     [Test]
+    public void CreateConfig_aNegativeSize_isRefused_notReplacedByTheDefault()
+    {
+        var act = () => _p.CreateConfig(J(new TicTacToeProposal(-3)), [X, O]);
+
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidConfig");
+    }
+
+    [Test]
+    public void CreateConfig_optionsThatCannotBeRead_areRefused_notReplacedByTheDefault()
+    {
+        var act = () => _p.CreateConfig(JsonSerializer.SerializeToElement(new { boardSize = "large" }), [X, O]);
+
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidConfig");
+    }
+
+    [Test]
     public void CreateConfig_forOtherThanTwoPlayers_throws()
     {
         var act = () => _p.CreateConfig(EmptyJson.Object, [X]);

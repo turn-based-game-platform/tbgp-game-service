@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MassTransit;
 using Microsoft.Extensions.Logging;
+using Platform.Shared.Kernel.Primitives;
 using TurnBasedGame.Contracts.ChatService;
 using TurnBasedGame.GameService.Application.Logging;
 using TurnBasedGame.GameService.Domain.Entities;
@@ -15,7 +16,9 @@ namespace TurnBasedGame.GameService.Infrastructure.Messaging;
 /// initiator's options; the game's processor turns them into the creation config. The aggregate raises
 /// GameSessionStarted when the game starts — at once, or for a game with a setup phase when the last setup
 /// arrives — and it leaves through the outbox. Idempotent by the invite: one accepted invite creates one
-/// session, however often it is delivered. It lives with the bus, in the infrastructure: the application
+/// session, however often it is delivered. A proposal no game can be created from — not a JSON object, an unknown game,
+/// options the game refuses — creates none and is logged as refused (<see cref="GameLog.ProposalRefused"/>), never
+/// replaced by another game or the defaults. It lives with the bus, in the infrastructure: the application
 /// layer knows no broker.
 /// </summary>
 public sealed class InviteAcceptedConsumer(
@@ -37,11 +40,33 @@ public sealed class InviteAcceptedConsumer(
             return;
         }
 
-        var proposal = ReadProposal(msg.ProposedConfig);
-        var processor = processorRegistry.Get(GameTypeOf(proposal));
+        // A proposal no game can be created from is refused, never replaced by another game or the defaults. The refusal
+        // is final — a redelivery would be refused the same way — so the message is consumed, not retried; until the
+        // lobby checks a proposal before it is accepted, the refusal is the log line.
+        if (ReadProposal(msg.ProposedConfig) is not { } proposal || GameTypeOf(proposal) is not { } gameType)
+        {
+            GameLog.ProposalRefused(logger, msg.InviteId, ProposalErrors.Malformed);
+            return;
+        }
 
-        var session = GameSession.CreateFromInvite(
-            processor, msg.InviteId, proposal, msg.InviterId, msg.InviteeId, clock.GetUtcNow().UtcDateTime);
+        if (!processorRegistry.TryGet(gameType, out var processor))
+        {
+            GameLog.ProposalRefused(logger, msg.InviteId, ProposalErrors.UnknownGame);
+            return;
+        }
+
+        GameSession session;
+        try
+        {
+            session = GameSession.CreateFromInvite(
+                processor, msg.InviteId, proposal, msg.InviterId, msg.InviteeId, clock.GetUtcNow().UtcDateTime);
+        }
+        catch (DomainException refusal)
+        {
+            // The game refused its options (a size it cannot be played on, options that cannot be read, the seats).
+            GameLog.ProposalRefused(logger, msg.InviteId, refusal.ErrorCode);
+            return;
+        }
 
         await sessionRepo.AddAsync(session, context.CancellationToken);
         await sessionRepo.SaveChangesAsync(context.CancellationToken);
@@ -55,10 +80,10 @@ public sealed class InviteAcceptedConsumer(
 
     /// <summary>
     /// The one place the proposal arrives as text (this chat contract predates the structured boundary
-    /// and is replaced by the game-lobby flow). Parsed once, here, at the bus edge; a malformed proposal
-    /// falls back to the stub game with no options.
+    /// and is replaced by the game-lobby flow). Parsed once, here, at the bus edge: none is the stub game with no
+    /// options; one that is not a JSON object is null — refused.
     /// </summary>
-    private static JsonElement ReadProposal(string proposedConfig)
+    private static JsonElement? ReadProposal(string proposedConfig)
     {
         if (string.IsNullOrWhiteSpace(proposedConfig))
         {
@@ -68,16 +93,22 @@ public sealed class InviteAcceptedConsumer(
         try
         {
             using var document = JsonDocument.Parse(proposedConfig);
-            return document.RootElement.ValueKind == JsonValueKind.Object ? document.RootElement.Clone() : EmptyJson.Object;
+            return document.RootElement.ValueKind == JsonValueKind.Object ? document.RootElement.Clone() : null;
         }
         catch (JsonException)
         {
-            return EmptyJson.Object;
+            return null;
         }
     }
 
-    private static string GameTypeOf(JsonElement proposal)
-        => proposal.TryGetProperty("gameType", out var gameType) && gameType.ValueKind == JsonValueKind.String
-            ? gameType.GetString()!
-            : StubGameProcessor.GameTypeKey;
+    /// <summary>The proposed game: none named is the stub; a <c>gameType</c> that is not a string is null — refused.</summary>
+    private static string? GameTypeOf(JsonElement proposal)
+    {
+        if (!proposal.TryGetProperty("gameType", out var gameType))
+        {
+            return StubGameProcessor.GameTypeKey;
+        }
+
+        return gameType.ValueKind == JsonValueKind.String ? gameType.GetString() : null;
+    }
 }

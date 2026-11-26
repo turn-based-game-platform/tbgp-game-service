@@ -24,6 +24,7 @@ public sealed record TicTacToeView(int Size, IReadOnlyList<string?> Cells);
 public static class TicTacToeErrors
 {
     public const string PlayerCount = "TicTacToe.PlayerCount";
+    public const string InvalidConfig = "TicTacToe.InvalidConfig";
     public const string MissingConfig = "TicTacToe.MissingConfig";
     public const string NoSetup = "TicTacToe.NoSetup";
     public const string InvalidAction = "TicTacToe.InvalidAction";

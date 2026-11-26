@@ -226,6 +226,62 @@ public sealed class InviteAcceptedConsumerTests
             .Should().ContainSingle();
     }
 
+    [TestCase("not json", "Proposal.Malformed")]
+    [TestCase("""["tictactoe"]""", "Proposal.Malformed")]
+    [TestCase("""{"gameType":7}""", "Proposal.Malformed")]
+    [TestCase("""{"gameType":"chess"}""", "Proposal.UnknownGame")]
+    [TestCase("""{"gameType":"battleship","boardSize":50}""", "Battleship.InvalidConfig")]
+    [TestCase("""{"gameType":"reversi","boardSize":"large"}""", "Reversi.InvalidConfig")]
+    public async Task InviteAccepted_WithAProposalNoGameTakes_ShouldBeRefused_NotSubstituted(string proposal, string code)
+    {
+        TestLog.Arrange("an accepted invite whose proposal no game can be created from");
+        var acceptance = new InviteAcceptedEvent
+        {
+            EventId = Guid.CreateVersion7(),
+            OccurredAtUtc = DateTime.UtcNow,
+            CorrelationId = Guid.CreateVersion7(),
+            InviteId = Guid.CreateVersion7(),
+            ConversationId = Guid.CreateVersion7(),
+            InviterId = Guid.CreateVersion7(),
+            InviteeId = Guid.CreateVersion7(),
+            ProposedConfig = proposal
+        };
+
+        TestLog.Act("deliver it");
+        await _harness.Bus.Publish(acceptance);
+        var consumed = await WaitForConsumedAsync(acceptance.EventId, TimeSpan.FromSeconds(10));
+
+        TestLog.Assert("consumed without a fault (no retries, no error queue), no game — not a stub, not a default — and the refusal logged");
+        consumed.Should().NotBeNull("the consumer took the message");
+        consumed!.Exception.Should().BeNull();
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        (await db.GameSessions.AnyAsync(s => s.OriginId == acceptance.InviteId)).Should().BeFalse();
+        _provider.GetFakeLogCollector().GetSnapshot()
+            .Where(record => record.Level == LogLevel.Warning
+                && record.StructuredState!.Contains(new KeyValuePair<string, string?>("InviteId", acceptance.InviteId.ToString()))
+                && record.StructuredState!.Contains(new KeyValuePair<string, string?>("ErrorCode", code)))
+            .Should().ContainSingle();
+    }
+
+    // Polled, not the harness's Any: on a harness shared by the fixture, Any answers at once once the bus has been idle.
+    private async Task<IReceivedMessage<InviteAcceptedEvent>?> WaitForConsumedAsync(Guid eventId, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            var consumed = _harness.Consumed.Select<InviteAcceptedEvent>(c => c.Context.Message.EventId == eventId).FirstOrDefault();
+            if (consumed is not null)
+            {
+                return consumed;
+            }
+
+            await Task.Delay(100);
+        }
+
+        return null;
+    }
+
     private async Task<GameSession?> WaitForSessionAsync(Guid inviteId, TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;

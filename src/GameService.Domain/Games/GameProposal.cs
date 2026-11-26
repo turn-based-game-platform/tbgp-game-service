@@ -9,10 +9,11 @@ namespace TurnBasedGame.GameService.Domain.Games;
 internal static class GameProposal
 {
     /// <summary>
-    /// Reads the initiator's proposal; an empty or malformed proposal yields null, i.e. the game's defaults
-    /// (fields the game does not know — such as the <c>gameType</c> selector — are ignored).
+    /// Reads the initiator's proposal; an empty one yields null, i.e. the game's defaults (fields the game does not
+    /// know — such as the <c>gameType</c> selector — are ignored). Options that cannot be read are refused with the
+    /// game's <paramref name="invalidCode"/>, never replaced by the defaults.
     /// </summary>
-    public static T? Read<T>(JsonElement proposedConfig, JsonSerializerOptions jsonOptions) where T : class
+    public static T? Read<T>(JsonElement proposedConfig, JsonSerializerOptions jsonOptions, string invalidCode) where T : class
     {
         if (proposedConfig.ValueKind != JsonValueKind.Object || proposedConfig.IsEmptyJson())
         {
@@ -25,7 +26,7 @@ internal static class GameProposal
         }
         catch (JsonException)
         {
-            return null;
+            throw GameRefusal.Illegal(invalidCode, "The game's options cannot be read.");
         }
     }
 

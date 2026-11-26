@@ -105,6 +105,25 @@ public sealed class BattleshipProcessorTests
             .Should().Be(new BattleshipConfig(BattleshipProcessor.MinSize));
     }
 
+    [TestCase(9)]
+    [TestCase(21)]
+    [TestCase(-10)]
+    public void CreateConfig_aSizeTheGameCannotBePlayedOn_isRefusedAtOnce(int size)
+    {
+        // Refused at creation, not stored to fail at the first setup.
+        var act = () => _p.CreateConfig(J(new BattleshipConfig(size)), [A, B]);
+
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidConfig");
+    }
+
+    [Test]
+    public void CreateConfig_optionsThatCannotBeRead_areRefused_notReplacedByTheDefault()
+    {
+        var act = () => _p.CreateConfig(JsonSerializer.SerializeToElement(new { boardSize = "large" }), [A, B]);
+
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidConfig");
+    }
+
     [Test]
     public void ApplySetup_withoutAnObjectPayload_throws()
     {
