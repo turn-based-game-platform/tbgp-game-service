@@ -1,6 +1,9 @@
 using NUnit.Framework;
 using Platform.Shared.Testing;
 
+// The fixtures share one database and one Redis: they run one at a time, whatever a fixture may declare.
+[assembly: LevelOfParallelism(1)]
+
 namespace TurnBasedGame.GameService.Integration.Tests;
 
 /// <summary>
