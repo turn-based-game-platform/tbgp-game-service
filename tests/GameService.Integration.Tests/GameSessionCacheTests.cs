@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NUnit.Framework;
 using Platform.Shared.Caching;
@@ -12,14 +13,16 @@ using TurnBasedGame.GameService.Domain.Repositories;
 namespace TurnBasedGame.GameService.Integration.Tests;
 
 /// <summary>
-/// Cache POLICY tests for the game-session cache, at the handler level with a fake
-/// repository and an in-memory cache (no container, no waits). Verifies read-through
-/// caching, that authorization still runs on the cached DTO (non-participant → null),
-/// and after-commit eviction (a turn drops the cached session).
+/// Cache POLICY tests for the game-session cache, at the handler level with a fake repository and the service's own
+/// cache on the test run's Redis. Verifies read-through caching, that a missing session is not cached, that
+/// authorization still runs on the cached DTO (non-participant → null), and after-commit eviction (a turn drops the
+/// cached session).
 /// </summary>
 [TestFixture]
-public sealed class GameSessionCacheTests
+public sealed class GameSessionCacheTests : GameWebAppTestBase
 {
+    private IPlatformCache Cache => Factory.Services.GetRequiredService<IPlatformCache>();
+
     private static GameSession NewSession(Guid inviter, Guid invitee) =>
         GameSession.CreateFromInvite(new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviter, invitee);
 
@@ -29,7 +32,7 @@ public sealed class GameSessionCacheTests
         var inviter = Guid.CreateVersion7();
         var session = NewSession(inviter, Guid.CreateVersion7());
         var repo = new CountingRepository(session);
-        var handler = new GetSessionQueryHandler(repo, new StubRegistry(), new InMemoryPlatformCache());
+        var handler = new GetSessionQueryHandler(repo, new StubRegistry(), Cache);
 
         var first = await handler.Handle(new GetSessionQuery(session.Id, inviter), default);
         var second = await handler.Handle(new GetSessionQuery(session.Id, inviter), default);
@@ -40,11 +43,26 @@ public sealed class GameSessionCacheTests
     }
 
     [Test]
+    public async Task A_missing_session_is_not_cached()
+    {
+        var session = NewSession(Guid.CreateVersion7(), Guid.CreateVersion7());
+        var repo = new CountingRepository(session);
+        var handler = new GetSessionQueryHandler(repo, new StubRegistry(), Cache);
+        var missing = Guid.CreateVersion7();
+
+        await handler.Handle(new GetSessionQuery(missing, Guid.CreateVersion7()), default);
+        var again = await handler.Handle(new GetSessionQuery(missing, Guid.CreateVersion7()), default);
+
+        again.Should().BeNull();
+        repo.GetByIdCalls.Should().Be(2, "a session the database does not have is asked for again");
+    }
+
+    [Test]
     public async Task Non_participant_gets_null_even_when_session_is_cached()
     {
         var inviter = Guid.CreateVersion7();
         var session = NewSession(inviter, Guid.CreateVersion7());
-        var handler = new GetSessionQueryHandler(new CountingRepository(session), new StubRegistry(), new InMemoryPlatformCache());
+        var handler = new GetSessionQueryHandler(new CountingRepository(session), new StubRegistry(), Cache);
 
         await handler.Handle(new GetSessionQuery(session.Id, inviter), default);               // participant → caches
         var stranger = await handler.Handle(new GetSessionQuery(session.Id, Guid.CreateVersion7()), default);
@@ -58,7 +76,7 @@ public sealed class GameSessionCacheTests
         var inviter = Guid.CreateVersion7();
         var session = NewSession(inviter, Guid.CreateVersion7());
         var repo = new CountingRepository(session);
-        var cache = new InMemoryPlatformCache();
+        var cache = Cache;
         var collector = new CacheEvictionCollector(cache);
         var read = new GetSessionQueryHandler(repo, new StubRegistry(), cache);
         var makeTurn = new MakeTurnCommandHandler(repo, new StubRegistry(), collector, NullLogger<MakeTurnCommandHandler>.Instance);

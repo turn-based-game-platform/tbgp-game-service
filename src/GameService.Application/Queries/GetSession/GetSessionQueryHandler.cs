@@ -15,24 +15,18 @@ public sealed class GetSessionQueryHandler(
 {
     public async Task<GameSessionDto?> Handle(GetSessionQuery query, CancellationToken ct)
     {
-        var key = GameSessionCacheKeys.ById(query.SessionId);
-
-        var dto = await cache.GetAsync<GameSessionDto>(key, ct);
-        if (dto is null)
-        {
-            var session = await repository.GetByIdAsync(query.SessionId, ct);
-            if (session is null)
-            {
-                return null; // do not cache misses
-            }
-
-            dto = GameSessionDto.FromEntity(session);
-            await cache.SetAsync(key, dto, GameSessionCacheKeys.Ttl, ct);
-        }
+        // Read through the cache; a session that does not exist is not cached.
+        var dto = await cache.GetOrSetAsync<GameSessionDto?>(
+            GameSessionCacheKeys.ById(query.SessionId),
+            async token => await repository.GetByIdAsync(query.SessionId, token) is { } session
+                ? GameSessionDto.FromEntity(session)
+                : null,
+            GameSessionCacheKeys.Ttl,
+            ct);
 
         // Authorize on the (possibly cached) DTO so a non-participant gets 404 and the
         // cache never leaks another player's session.
-        if (!dto.Participants.Any(p => p.PlayerId == query.RequestingPlayerId))
+        if (dto is null || !dto.Participants.Any(p => p.PlayerId == query.RequestingPlayerId))
         {
             return null;
         }
