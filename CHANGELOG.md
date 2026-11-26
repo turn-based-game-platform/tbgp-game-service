@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-27
+
 ### Security
 
 - **A turn's journal keeps the game's reading of a move, never the client's payload:** before, the payload went into
