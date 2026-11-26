@@ -36,7 +36,7 @@ Owns the `GameSession` stateful process (Setup → InProgress → Finished): par
 - **MediatR as event bus** — `INotification` must not be used
 - **Data Annotations for EF mapping** — use `IEntityTypeConfiguration<T>` exclusively
 - **Custom IUnitOfWork** — `DbContext.SaveChangesAsync()` is the unit of work
-- **Custom RowVersion** — use PostgreSQL `xmin` (`builder.Property<uint>("xmin").IsRowVersion().IsConcurrencyToken()`)
+- **Custom RowVersion** — PostgreSQL's `xmin`, which the platform maps on every aggregate root itself (`PlatformMapping`, with the bound of the audit columns); no configuration repeats it
 - **Magic strings** — all identifiers (error codes, game type keys) must be type-safe constants/factories
 - **Direct `IPublishEndpoint` in command handlers** — events go through the platform `DomainEventDispatcherInterceptor` → Outbox. Aggregates raise `IDomainEvent`s; `GameDomainEventMapper` maps them to `IntegrationEvent`s.
 - **`IQueryable<T>` from repositories** — return `Task<T?>` or `Task<List<T>>`
