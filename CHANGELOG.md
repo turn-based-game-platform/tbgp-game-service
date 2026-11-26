@@ -54,10 +54,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `GameSession.NotFound`.
 - **A session's journals asked the database, row by row, whether an entry was new** (8 queries on three turns and a
   rollback); they are written from what the context tracks, with no query.
+- **A player could be shown the board from before the last turn for up to five minutes** (`Platform.Shared.*`
+  **1.30.0**): a read that asked the database just before a turn committed put the old session back into the cache
+  after the turn had evicted it, and a move made on that board was refused as not the player's turn (409). The
+  platform's read-through no longer caches what a write replaced while it read.
 
 ### Dependencies
 
-- Bumped `Platform.Shared.*` to **1.29.0**, past 1.28.0 (the request body limit): the caller's id read by the platform
+- Bumped `Platform.Shared.*` to **1.30.0** (the cache's read-through fix), past 1.29.0 and 1.28.0 (the request body
+  limit). From 1.29.0: the caller's id read by the platform
   (`RequireUserId`), a route closed unless it says otherwise (every route of this service already required a signed-in
   caller — `RouteAccessTests` holds the open ones to the probes and every admin route to the admin policy), the session
   read through the platform's cache (`GetOrSetAsync`; no shape version raised by hand — the key is `game:session:{id}`;
