@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **A caller whose token names no account is refused** (`Platform.Shared.*` **1.29.0**): a subject that is no id, or
-  the empty one, is a 401 `General.Unauthorized` on every route.
+  the empty one, is a 401 `General.Unauthorized` on every route that reads the caller.
 - **"Not found" is one answer, and it reveals nothing:** a session that is missing and one that is not the caller's
   answer the same 404 `GameSession.NotFound` on reads and commands alike. A read answered the generic `General.NotFound`,
   and a turn or a setup on someone else's session a 403 `GameSession.NotParticipant`, which told a stranger that the game
