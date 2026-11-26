@@ -16,13 +16,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Stub.InvalidAction` instead of passing the turn; and a request's body is at most 64 KB (the platform's default,
   which was Kestrel's own, about 28.6 MB) — no route of this service takes more.
 
-### Dependencies
-
-- `Platform.Shared.*` **1.28.0** (the request body limit).
-
 ### Added
 
 - **A release page on GitHub for every version:** the main pipeline publishes it after the tag — the version's section of this changelog, the image by digest and the changes since the version before. A version without a section here stops the run before anything is published.
+- **The platform's shared checks hold every project** (`Platform.Shared.Build`, a global package reference): the .NET
+  analyzers as errors, the banned APIs (the clock read directly among them), the reference checks between the layers,
+  the audit of vulnerable packages.
+
+### Changed
+
+- **A caller whose token names no account is refused** (`Platform.Shared.*` **1.29.0**): a subject that is no id, or
+  the empty one, is a 401 `General.Unauthorized` on every route.
+- **"Not found" is one answer, and it reveals nothing:** a session that is missing and one that is not the caller's
+  answer the same 404 `GameSession.NotFound` on reads and commands alike. A read answered the generic `General.NotFound`,
+  and a turn or a setup on someone else's session a 403 `GameSession.NotParticipant`, which told a stranger that the game
+  exists.
+- **A game's refusal keeps its own kind:** what a game's rules refuse (a move, a setup, an option) stays a 422; what its
+  state cannot take now is a 409 — `Battleship.NotReady`, a game's `NoSetup`, a session whose stored config cannot be
+  played from (`TicTacToe.MissingConfig`, `Battleship.InvalidConfig` / `Reversi.InvalidConfig` at play). Every refusal
+  was rewritten to a 422 before. The games' codes and end reasons are constants of each game's contract
+  (`<Game>Errors`, `<Game>EndReasons`, `GameEndReasons`); no code is built from a prefix any more.
+- **The time is the service's clock** (`TimeProvider`): a session's creation, every turn and transition journaled, and
+  its end are taken from the registered clock, not read by each entity — a test fixes the time it checks.
+- **The probes are logged at Debug** (`Platform.Shared.*` **1.29.0**): a container's health check asks twice a minute.
+- The invite consumer lives in the infrastructure: the application layer refers to no broker and no event contract; the
+  consumer saves its own context, and the session repository is no unit of work. Reversi's board limits are constants.
+
+### Fixed
+
+- **A game proposal no game takes is refused, not swapped:** a proposal that was not a JSON object, or whose `gameType`
+  was not a string, made a stub game; options that could not be read took the defaults; a size the game cannot be played
+  on was stored and failed at the first setup or move; an unknown game made the consumer throw — retries, then the error
+  queue. Now none of them creates a game: the refusal is logged (`ProposalRefused`, a Warning naming the invite and the
+  code — `Proposal.Malformed`, `Proposal.UnknownGame`, the game's own `InvalidConfig` or `PlayerCount`) and the message
+  is consumed. A board size is checked when the game is created.
+- **An admin reading the history of a session that does not exist got an empty one;** it is a 404
+  `GameSession.NotFound`.
+- **A session's journals asked the database, row by row, whether an entry was new** (8 queries on three turns and a
+  rollback); they are written from what the context tracks, with no query.
+
+### Dependencies
+
+- Bumped `Platform.Shared.*` to **1.29.0**, past 1.28.0 (the request body limit): the caller's id read by the platform
+  (`RequireUserId`), a route closed unless it says otherwise (every route of this service already required a signed-in
+  caller — `RouteAccessTests` holds the open ones to the probes and every admin route to the admin policy), the session
+  read through the platform's cache (`GetOrSetAsync`; no shape version raised by hand — the key is `game:session:{id}`;
+  its policy tested on the run's Redis), `xmin` and the audit columns mapped by the platform (the schema is the same — no
+  migration). The tests take the fake clock of `Microsoft.Extensions.TimeProvider.Testing` **10.11.0**.
 
 ## [0.6.0] - 2026-11-21
 
