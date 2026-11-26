@@ -1,8 +1,5 @@
-using MassTransit;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using TurnBasedGame.Contracts.ChatService;
-using TurnBasedGame.Contracts.GameService;
 using Platform.Shared.Messaging;
 using TurnBasedGame.GameService.Infrastructure.Data;
 using TurnBasedGame.GameService.Infrastructure.Messaging;
