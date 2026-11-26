@@ -4,6 +4,7 @@ using System.Text.Json;
 using FluentAssertions;
 using NUnit.Framework;
 using Platform.Shared.Kernel.Serialization;
+using Platform.Shared.Security;
 using TurnBasedGame.GameService.Domain.Games;
 
 namespace TurnBasedGame.GameService.Integration.Tests;
@@ -50,6 +51,18 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         var response = await client.GetAsync($"/sessions/{session.Id}");
 
         response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    // A subject that names no account — the empty id — is no caller: every route refuses it as the platform does.
+    [Test]
+    public async Task ASubjectOfTheEmptyId_ShouldBeUnauthenticated()
+    {
+        using var client = AsPlayer(Guid.Empty);
+        var response = await client.GetAsync("/sessions/mine");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode").GetString()
+            .Should().Be(UserContext.UnauthenticatedErrorCode);
     }
 
     [Test]
