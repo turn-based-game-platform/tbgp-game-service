@@ -265,39 +265,25 @@ public sealed class InviteAcceptedConsumerTests
     // Polled, not the harness's Any: on a harness shared by the fixture, Any answers at once once the bus has been idle.
     private async Task<IReceivedMessage<InviteAcceptedEvent>?> WaitForConsumedAsync(Guid eventId, TimeSpan timeout)
     {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
-        {
-            var consumed = _harness.Consumed.Select<InviteAcceptedEvent>(c => c.Context.Message.EventId == eventId).FirstOrDefault();
-            if (consumed is not null)
-            {
-                return consumed;
-            }
-
-            await Task.Delay(100);
-        }
-
-        return null;
+        IReceivedMessage<InviteAcceptedEvent>? consumed = null;
+        await Eventually.TrueAsync(
+            () => (consumed = _harness.Consumed.Select<InviteAcceptedEvent>(c => c.Context.Message.EventId == eventId).FirstOrDefault()) is not null,
+            timeout);
+        return consumed;
     }
 
     private async Task<GameSession?> WaitForSessionAsync(Guid inviteId, TimeSpan timeout)
     {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
+        GameSession? session = null;
+        await Eventually.TrueAsync(async () =>
         {
             using var scope = _provider.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            var session = await db.GameSessions
+            session = await db.GameSessions
                 .Include(s => s.Participants)
                 .FirstOrDefaultAsync(s => s.OriginId == inviteId);
-            if (session is not null)
-            {
-                return session;
-            }
-
-            await Task.Delay(100);
-        }
-
-        return null;
+            return session is not null;
+        }, timeout);
+        return session;
     }
 }
