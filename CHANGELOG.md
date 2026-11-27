@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The database holds a session's journals to their session** (foreign keys on the turns and the status
+  transitions, kept apart from the session): an entry of no session was refused only by the code that wrote it. The
+  schema's one migration is made anew.
+
 ### Dependencies
 
 - Bumped `Platform.Shared.*` to **1.32.0**, past 1.31.0, whose new package (a backend-for-frontend's) this service does

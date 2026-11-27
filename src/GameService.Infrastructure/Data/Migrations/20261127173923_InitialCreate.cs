@@ -79,45 +79,6 @@ public partial class InitialCreate : Migration
             });
 
         migrationBuilder.CreateTable(
-            name: "session_state_history",
-            columns: table => new
-            {
-                id = table.Column<Guid>(type: "uuid", nullable: false),
-                game_session_id = table.Column<Guid>(type: "uuid", nullable: false),
-                step_number = table.Column<int>(type: "integer", nullable: false),
-                from_status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
-                to_status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
-                transition_type = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
-                is_superseded = table.Column<bool>(type: "boolean", nullable: false),
-                occurred_at_utc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
-                triggered_by = table.Column<Guid>(type: "uuid", nullable: true)
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("pk_session_state_history", x => x.id);
-            });
-
-        migrationBuilder.CreateTable(
-            name: "turn_history",
-            columns: table => new
-            {
-                id = table.Column<Guid>(type: "uuid", nullable: false),
-                game_session_id = table.Column<Guid>(type: "uuid", nullable: false),
-                step_number = table.Column<int>(type: "integer", nullable: false),
-                acted_by_participant_id = table.Column<Guid>(type: "uuid", nullable: false),
-                action_type = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
-                action_payload = table.Column<string>(type: "jsonb", nullable: true),
-                board_state_after = table.Column<string>(type: "jsonb", nullable: false),
-                next_turn_participant_id = table.Column<Guid>(type: "uuid", nullable: true),
-                is_superseded = table.Column<bool>(type: "boolean", nullable: false),
-                occurred_at_utc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
-            },
-            constraints: table =>
-            {
-                table.PrimaryKey("pk_turn_history", x => x.id);
-            });
-
-        migrationBuilder.CreateTable(
             name: "game_session_players",
             columns: table => new
             {
@@ -138,6 +99,57 @@ public partial class InitialCreate : Migration
                     principalTable: "game_sessions",
                     principalColumn: "id",
                     onDelete: ReferentialAction.Cascade);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "session_state_history",
+            columns: table => new
+            {
+                id = table.Column<Guid>(type: "uuid", nullable: false),
+                game_session_id = table.Column<Guid>(type: "uuid", nullable: false),
+                step_number = table.Column<int>(type: "integer", nullable: false),
+                from_status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                to_status = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                transition_type = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                is_superseded = table.Column<bool>(type: "boolean", nullable: false),
+                occurred_at_utc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
+                triggered_by = table.Column<Guid>(type: "uuid", nullable: true)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("pk_session_state_history", x => x.id);
+                table.ForeignKey(
+                    name: "fk_session_state_history_game_sessions_game_session_id",
+                    column: x => x.game_session_id,
+                    principalTable: "game_sessions",
+                    principalColumn: "id",
+                    onDelete: ReferentialAction.Restrict);
+            });
+
+        migrationBuilder.CreateTable(
+            name: "turn_history",
+            columns: table => new
+            {
+                id = table.Column<Guid>(type: "uuid", nullable: false),
+                game_session_id = table.Column<Guid>(type: "uuid", nullable: false),
+                step_number = table.Column<int>(type: "integer", nullable: false),
+                acted_by_participant_id = table.Column<Guid>(type: "uuid", nullable: false),
+                action_type = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
+                action_payload = table.Column<string>(type: "jsonb", nullable: true),
+                board_state_after = table.Column<string>(type: "jsonb", nullable: false),
+                next_turn_participant_id = table.Column<Guid>(type: "uuid", nullable: true),
+                is_superseded = table.Column<bool>(type: "boolean", nullable: false),
+                occurred_at_utc = table.Column<DateTime>(type: "timestamp with time zone", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("pk_turn_history", x => x.id);
+                table.ForeignKey(
+                    name: "fk_turn_history_game_sessions_game_session_id",
+                    column: x => x.game_session_id,
+                    principalTable: "game_sessions",
+                    principalColumn: "id",
+                    onDelete: ReferentialAction.Restrict);
             });
 
         migrationBuilder.CreateTable(
@@ -273,12 +285,12 @@ public partial class InitialCreate : Migration
             name: "turn_history");
 
         migrationBuilder.DropTable(
-            name: "game_sessions");
-
-        migrationBuilder.DropTable(
             name: "inbox_state");
 
         migrationBuilder.DropTable(
             name: "outbox_state");
+
+        migrationBuilder.DropTable(
+            name: "game_sessions");
     }
 }

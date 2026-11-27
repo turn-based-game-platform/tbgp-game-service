@@ -97,6 +97,10 @@ public sealed class TurnHistoryConfiguration : IEntityTypeConfiguration<TurnHist
 
         // The id closes the order: after a rollback a step number repeats (the superseded entry and the replayed one).
         builder.HasIndex(x => new { x.GameSessionId, x.StepNumber, x.Id }, FeedIndex).HasDatabaseName(FeedIndex);
+
+        // The journal is mapped apart from its session (no navigation), yet held to it by the database: a turn of no
+        // session is refused. Journals are only appended to and a session is never deleted, so nothing cascades.
+        builder.HasOne<GameSession>().WithMany().HasForeignKey(x => x.GameSessionId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -116,5 +120,8 @@ public sealed class SessionStateHistoryConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.OccurredAtUtc).IsRequired();
         builder.Property(x => x.TriggeredBy);
         builder.HasIndex(x => x.GameSessionId);
+
+        // Held to its session by the database, as the turns are: a transition of no session is refused.
+        builder.HasOne<GameSession>().WithMany().HasForeignKey(x => x.GameSessionId).OnDelete(DeleteBehavior.Restrict);
     }
 }
