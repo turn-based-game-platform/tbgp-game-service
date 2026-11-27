@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using NUnit.Framework;
 using Platform.Shared.Testing;
 using TurnBasedGame.GameService.Domain.Errors;
@@ -41,26 +40,6 @@ public sealed class SessionNotFoundTests : GameWebAppTestBase
         };
 
         TestLog.Assert("every answer is the same 404 with the session's not-found code");
-        (await NotAnswering(answers, NotFoundCode)).ShouldBeNone();
-    }
-
-    /// <summary>Each answer that is not a 404 with the code, named by its request.</summary>
-    private static async Task<List<string>> NotAnswering(IEnumerable<HttpResponseMessage> answers, string code)
-    {
-        var wrong = new List<string>();
-        foreach (var answer in answers)
-        {
-            var body = await answer.Content.ReadAsStringAsync();
-            var answered = body.Length > 0 && JsonElement.Parse(body) is { ValueKind: JsonValueKind.Object } json
-                && json.TryGetProperty("errorCode", out var errorCode)
-                    ? errorCode.GetString()
-                    : null;
-            if (answer.StatusCode != HttpStatusCode.NotFound || answered != code)
-            {
-                wrong.Add($"{answer.RequestMessage!.Method} {answer.RequestMessage.RequestUri!.AbsolutePath}: {(int)answer.StatusCode} {answered}");
-            }
-        }
-
-        return wrong;
+        await answers.ShouldAllBeProblemsAsync(HttpStatusCode.NotFound, NotFoundCode);
     }
 }
