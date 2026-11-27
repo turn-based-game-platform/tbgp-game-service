@@ -98,7 +98,7 @@ public sealed class TicTacToeScenarioTests
 
         using var scope = _provider.CreateScope();
         var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
-        var dto = await mediator.Send(new GetSessionQuery(sessionId, xPlayerId));
+        var dto = (await mediator.Send(new GetSessionQuery(sessionId, xPlayerId))).Value;
         TestLog.Assert("the game is Decided — X won, O lost — and the board shows the diagonal");
         dto.Should().NotBeNull();
         dto!.Status.Should().Be("Finished");
@@ -124,7 +124,7 @@ public sealed class TicTacToeScenarioTests
         using var scope = _provider.CreateScope();
         var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
         await mediator.Send(new GetSessionQuery(sessionId, oPlayerId));
-        var cached = await mediator.Send(new GetSessionQuery(sessionId, oPlayerId));
+        var cached = (await mediator.Send(new GetSessionQuery(sessionId, oPlayerId))).Value;
 
         cached!.BoardState.ValueKind.Should().Be(JsonValueKind.Object, "the board is structured JSON, not a JSON-encoded string");
         cached.BoardState.Deserialize<TicTacToeView>(_json)!.Cells[4].Should().Be("X");
@@ -146,7 +146,7 @@ public sealed class TicTacToeScenarioTests
 
         using var scope = _provider.CreateScope();
         var mediator = scope.ServiceProvider.GetRequiredService<IMediator>();
-        var dto = await mediator.Send(new GetSessionQuery(sessionId, xPlayerId));
+        var dto = (await mediator.Send(new GetSessionQuery(sessionId, xPlayerId))).Value;
         dto!.CurrentStepNumber.Should().Be(1);
         dto.CurrentTurnParticipantId.Should().Be(oPlayerId, "after X's first move it is O's turn");
         var cells = dto.BoardState.Deserialize<TicTacToeView>(_json)!.Cells;
@@ -168,7 +168,8 @@ public sealed class TicTacToeScenarioTests
         var processor = scope.ServiceProvider.GetRequiredService<IGameProcessorRegistry>().Get(TicTacToeProcessor.GameTypeKey);
 
         var session = GameSession.CreateFromInvite(
-            processor, Guid.CreateVersion7(), JsonSerializer.SerializeToElement(new TicTacToeProposal(3), _json), xPlayerId, oPlayerId);
+            processor, Guid.CreateVersion7(), JsonSerializer.SerializeToElement(new TicTacToeProposal(3), _json), xPlayerId, oPlayerId,
+            DateTime.UtcNow);
         await repo.AddAsync(session, CancellationToken.None);
         await db.SaveChangesAsync();
         return session.Id;

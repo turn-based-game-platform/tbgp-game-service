@@ -26,7 +26,8 @@ public sealed class SessionStateHistory : Entity<Guid>
         GameSessionStatus fromStatus,
         GameSessionStatus toStatus,
         SessionTransitionType transitionType,
-        Guid? triggeredBy) : base(id)
+        Guid? triggeredBy,
+        DateTime occurredAtUtc) : base(id)
     {
         GameSessionId = gameSessionId;
         StepNumber = stepNumber;
@@ -34,17 +35,19 @@ public sealed class SessionStateHistory : Entity<Guid>
         ToStatus = toStatus;
         TransitionType = transitionType;
         TriggeredBy = triggeredBy;
-        OccurredAtUtc = DateTime.UtcNow;
+        OccurredAtUtc = occurredAtUtc;
     }
 
+    /// <summary>Journals a transition that happened at <paramref name="occurredAtUtc"/>.</summary>
     public static SessionStateHistory Record(
         Guid gameSessionId,
         int stepNumber,
         GameSessionStatus fromStatus,
         GameSessionStatus toStatus,
         SessionTransitionType transitionType,
-        Guid? triggeredBy)
-        => new(GuidV7.NewGuid(), gameSessionId, stepNumber, fromStatus, toStatus, transitionType, triggeredBy);
+        Guid? triggeredBy,
+        DateTime occurredAtUtc)
+        => new(GuidV7.NewGuid(), gameSessionId, stepNumber, fromStatus, toStatus, transitionType, triggeredBy, occurredAtUtc);
 
     public void MarkSuperseded() => IsSuperseded = true;
 }

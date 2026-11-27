@@ -14,6 +14,7 @@ public sealed class RollbackCommandHandler(
     IGameSessionRepository sessionRepo,
     IGameProcessorRegistry processorRegistry,
     ICacheEvictionCollector cacheEviction,
+    TimeProvider clock,
     ILogger<RollbackCommandHandler> logger)
     : IRequestHandler<RollbackCommand, Result>
 {
@@ -27,7 +28,7 @@ public sealed class RollbackCommandHandler(
         }
 
         var processor = processorRegistry.Get(session.GameType);
-        var result = session.RollbackTo(processor, cmd.TargetStepNumber);
+        var result = session.RollbackTo(processor, cmd.TargetStepNumber, clock.GetUtcNow().UtcDateTime);
         if (result.IsSuccess)
         {
             cacheEviction.Evict(GameSessionCacheKeys.ById(cmd.SessionId));

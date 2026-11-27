@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FluentAssertions;
 using NUnit.Framework;
+using Platform.Shared.Kernel.Primitives;
 using Platform.Shared.Kernel.Serialization;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Events;
@@ -14,10 +15,11 @@ public sealed class GameSessionStateMachineTests
     private static readonly Guid InviterId = Guid.CreateVersion7();
     private static readonly Guid InviteeId = Guid.CreateVersion7();
     private static readonly JsonSerializerOptions Json = PlatformJson.CreateDefault();
+    private static readonly DateTime Now = new(2030, 1, 1, 12, 0, 0, DateTimeKind.Utc);
     private readonly StubGameProcessor _processor = new();
 
     private static GameSession NewSession(IGameProcessor processor) =>
-        GameSession.CreateFromInvite(processor, Guid.CreateVersion7(), EmptyJson.Object, InviterId, InviteeId);
+        GameSession.CreateFromInvite(processor, Guid.CreateVersion7(), EmptyJson.Object, InviterId, InviteeId, Now);
 
     private GameSession NewStubSession() => NewSession(_processor);
 
@@ -49,7 +51,7 @@ public sealed class GameSessionStateMachineTests
         var proposal = JsonSerializer.SerializeToElement(new TicTacToeProposal(4), Json);
 
         var session = GameSession.CreateFromInvite(
-            new TicTacToeProcessor(Json), Guid.CreateVersion7(), proposal, InviterId, InviteeId);
+            new TicTacToeProcessor(Json), Guid.CreateVersion7(), proposal, InviterId, InviteeId, Now);
 
         var config = session.ConfigJson.Deserialize<TicTacToeConfig>(Json)!;
         config.Should().Be(new TicTacToeConfig(4, InviterId, InviteeId), "the inviter (first seat) plays X");
@@ -75,7 +77,7 @@ public sealed class GameSessionStateMachineTests
     {
         var session = NewStubSession();
 
-        var result = session.MakeTurn(_processor, InviterId, TurnAction.EndTurn);
+        var result = session.MakeTurn(_processor, InviterId, TurnAction.EndTurn, Now);
 
         result.IsSuccess.Should().BeTrue();
         session.CurrentTurnParticipantId.Should().Be(InviteeId);
@@ -87,8 +89,8 @@ public sealed class GameSessionStateMachineTests
     {
         var session = NewStubSession();
 
-        session.MakeTurn(_processor, InviterId, TurnAction.EndTurn);
-        session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn);
+        session.MakeTurn(_processor, InviterId, TurnAction.EndTurn, Now);
+        session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn, Now);
 
         session.CurrentTurnParticipantId.Should().Be(InviterId);
         session.CurrentStepNumber.Should().Be(2);
@@ -99,7 +101,7 @@ public sealed class GameSessionStateMachineTests
     {
         var session = NewSession(new ViewingStubProcessor());
 
-        session.MakeTurn(new ViewingStubProcessor(), InviterId, TurnAction.EndTurn);
+        session.MakeTurn(new ViewingStubProcessor(), InviterId, TurnAction.EndTurn, Now);
 
         var evt = session.DomainEvents.OfType<GameTurnMadeDomainEvent>().Single();
         evt.GameType.Should().Be("viewing-stub");
@@ -119,7 +121,7 @@ public sealed class GameSessionStateMachineTests
     {
         var session = NewSession(new WinningStubProcessor(InviterId));
 
-        session.MakeTurn(new WinningStubProcessor(InviterId), InviterId, TurnAction.Finish);
+        session.MakeTurn(new WinningStubProcessor(InviterId), InviterId, TurnAction.Finish, Now);
 
         var evt = session.DomainEvents.OfType<GameTurnMadeDomainEvent>().Single();
         evt.Views.Should().HaveCount(2);
@@ -132,7 +134,7 @@ public sealed class GameSessionStateMachineTests
         var counter = new CountingProcessor();
         var session = NewSession(counter);
 
-        session.MakeTurn(counter, InviterId, TurnAction.EndTurn);
+        session.MakeTurn(counter, InviterId, TurnAction.EndTurn, Now);
 
         var entry = session.TurnHistory.Single();
         entry.StepNumber.Should().Be(1);
@@ -141,11 +143,66 @@ public sealed class GameSessionStateMachineTests
     }
 
     [Test]
+    public void MakeTurn_ShouldJournalTheMove_AsTheProcessorReadIt_NotAsItCame()
+    {
+        var processor = new TicTacToeProcessor(Json);
+        var session = NewSession(processor);
+        // The processor reads names whatever their case; what it journals is its own contract.
+        var sent = JsonDocument.Parse("""{"ROW":1,"COL":1}""").RootElement;
+
+        session.MakeTurn(processor, InviterId, TurnAction.Move(sent), Now).IsSuccess.Should().BeTrue();
+
+        session.TurnHistory.Single().ActionPayload!.Value.GetRawText()
+            .Should().Be(JsonSerializer.SerializeToElement(new TicTacToeMove(1, 1), Json).GetRawText());
+    }
+
+    [Test]
+    public void MakeTurn_AMoveInTheStubGame_ShouldBeRefused_AndJournalNothing()
+    {
+        var session = NewStubSession();
+        var move = TurnAction.Move(JsonSerializer.SerializeToElement(new { anything = "kept" }, Json));
+
+        var result = session.MakeTurn(_processor, InviterId, move, Now);
+
+        result.IsSuccess.Should().BeFalse("the stub game has no moves, only EndTurn and Finish");
+        result.Errors[0].Code.Should().Be("Stub.InvalidAction");
+        session.CurrentStepNumber.Should().Be(0);
+        session.TurnHistory.Should().BeEmpty();
+    }
+
+    [TestCase(DomainErrorKind.Validation)]
+    [TestCase(DomainErrorKind.Conflict)]
+    public void MakeTurn_ShouldAnswerWithTheKindTheProcessorRefusedWith(DomainErrorKind kind)
+    {
+        var processor = new RefusingProcessor(kind, requiresSetup: false);
+        var session = NewSession(processor);
+
+        var result = session.MakeTurn(processor, InviterId, TurnAction.EndTurn, Now);
+
+        result.Errors.Should().ContainSingle()
+            .Which.Should().Match<Error>(e => e.Code == RefusingProcessor.Code && e.Kind == kind,
+                "an illegal move is the game's 422, a state it cannot take a turn in its 409");
+    }
+
+    [TestCase(DomainErrorKind.Validation)]
+    [TestCase(DomainErrorKind.Conflict)]
+    public void SubmitSetup_ShouldAnswerWithTheKindTheProcessorRefusedWith(DomainErrorKind kind)
+    {
+        var processor = new RefusingProcessor(kind, requiresSetup: true);
+        var session = NewSession(processor);
+
+        var result = session.SubmitSetup(processor, InviterId, EmptyJson.Object, Now);
+
+        result.Errors.Should().ContainSingle()
+            .Which.Should().Match<Error>(e => e.Code == RefusingProcessor.Code && e.Kind == kind);
+    }
+
+    [Test]
     public void MakeTurn_NotYourTurn_ShouldFail()
     {
         var session = NewStubSession();
 
-        var result = session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn);
+        var result = session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn, Now);
 
         result.IsSuccess.Should().BeFalse();
         result.Errors[0].Code.Should().Be("GameSession.NotYourTurn");
@@ -156,7 +213,7 @@ public sealed class GameSessionStateMachineTests
     {
         var session = NewStubSession();
 
-        var result = session.MakeTurn(_processor, InviterId, TurnAction.Finish);
+        var result = session.MakeTurn(_processor, InviterId, TurnAction.Finish, Now);
 
         result.IsSuccess.Should().BeTrue();
         session.Status.Should().Be(GameSessionStatus.Finished);
@@ -168,7 +225,7 @@ public sealed class GameSessionStateMachineTests
     {
         var session = NewSession(new WinningStubProcessor(InviterId));
 
-        var result = session.MakeTurn(new WinningStubProcessor(InviterId), InviterId, TurnAction.Finish);
+        var result = session.MakeTurn(new WinningStubProcessor(InviterId), InviterId, TurnAction.Finish, Now);
 
         result.IsSuccess.Should().BeTrue();
         session.Status.Should().Be(GameSessionStatus.Finished);
@@ -184,7 +241,7 @@ public sealed class GameSessionStateMachineTests
     {
         var session = NewStubSession();
 
-        session.MakeTurn(_processor, InviterId, TurnAction.Finish);
+        session.MakeTurn(_processor, InviterId, TurnAction.Finish, Now);
 
         session.EndKind.Should().Be(GameEndKind.Aborted);
         session.Participants.Should().OnlyContain(p => p.Standing == ParticipantStanding.Undecided);
@@ -195,7 +252,7 @@ public sealed class GameSessionStateMachineTests
     {
         var session = NewStubSession();
 
-        session.ForceFinish(Guid.CreateVersion7());
+        session.ForceFinish(Guid.CreateVersion7(), Now);
 
         session.Status.Should().Be(GameSessionStatus.Finished);
         session.EndKind.Should().Be(GameEndKind.Aborted);
@@ -207,7 +264,7 @@ public sealed class GameSessionStateMachineTests
     {
         var session = NewStubSession();
 
-        session.ForceFinish(Guid.CreateVersion7(), GameOutcome.Draw([InviterId, InviteeId], AdminEndReasons.Draw));
+        session.ForceFinish(Guid.CreateVersion7(), Now, GameOutcome.Draw([InviterId, InviteeId], AdminEndReasons.Draw));
 
         session.EndKind.Should().Be(GameEndKind.Draw);
         session.Participants.Should().OnlyContain(p => p.Standing == ParticipantStanding.Drew);
@@ -219,7 +276,7 @@ public sealed class GameSessionStateMachineTests
         var session = NewStubSession();
         var stranger = Guid.CreateVersion7();
 
-        var result = session.ForceFinish(Guid.CreateVersion7(),
+        var result = session.ForceFinish(Guid.CreateVersion7(), Now,
             GameOutcome.SingleWinner(stranger, [InviterId, InviteeId], AdminEndReasons.Award));
 
         result.IsSuccess.Should().BeFalse();
@@ -233,7 +290,7 @@ public sealed class GameSessionStateMachineTests
     {
         var session = NewStubSession();
 
-        var result = session.ForceFinish(Guid.CreateVersion7(), GameOutcome.Draw([InviterId], AdminEndReasons.Draw));
+        var result = session.ForceFinish(Guid.CreateVersion7(), Now, GameOutcome.Draw([InviterId], AdminEndReasons.Draw));
 
         result.IsSuccess.Should().BeFalse();
         result.Errors.Should().ContainSingle(e => e.Code == "GameSession.InvalidOutcome");
@@ -244,9 +301,9 @@ public sealed class GameSessionStateMachineTests
     public void MakeTurn_AfterFinish_ShouldFail()
     {
         var session = NewStubSession();
-        session.MakeTurn(_processor, InviterId, TurnAction.Finish);
+        session.MakeTurn(_processor, InviterId, TurnAction.Finish, Now);
 
-        var result = session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn);
+        var result = session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn, Now);
 
         result.IsSuccess.Should().BeFalse();
         result.Errors[0].Code.Should().Be("GameSession.NotInProgress");
@@ -257,7 +314,7 @@ public sealed class GameSessionStateMachineTests
     {
         var session = NewStubSession();
 
-        var result = session.ForceFinish(Guid.CreateVersion7());
+        var result = session.ForceFinish(Guid.CreateVersion7(), Now);
 
         result.IsSuccess.Should().BeTrue();
         session.Status.Should().Be(GameSessionStatus.Finished);
@@ -267,10 +324,10 @@ public sealed class GameSessionStateMachineTests
     public void RollbackTo_ShouldRestoreStep_AndMarkSuperseded()
     {
         var session = NewStubSession();
-        session.MakeTurn(_processor, InviterId, TurnAction.EndTurn); // step 1
-        session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn); // step 2
+        session.MakeTurn(_processor, InviterId, TurnAction.EndTurn, Now); // step 1
+        session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn, Now); // step 2
 
-        var result = session.RollbackTo(_processor, 1);
+        var result = session.RollbackTo(_processor, 1, Now);
 
         result.IsSuccess.Should().BeTrue();
         session.CurrentStepNumber.Should().Be(1);
@@ -281,10 +338,10 @@ public sealed class GameSessionStateMachineTests
     public void RollbackTo_ShouldHandTheTurnToThePlayerDueAfterThatStep_NotToTheOneWhoActed()
     {
         var session = NewStubSession();
-        session.MakeTurn(_processor, InviterId, TurnAction.EndTurn); // step 1 → invitee's turn
-        session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn); // step 2 → inviter's turn
+        session.MakeTurn(_processor, InviterId, TurnAction.EndTurn, Now); // step 1 → invitee's turn
+        session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn, Now); // step 2 → inviter's turn
 
-        session.RollbackTo(_processor, 1);
+        session.RollbackTo(_processor, 1, Now);
 
         session.CurrentTurnParticipantId.Should().Be(InviteeId,
             "after step 1 it was the invitee's turn — the inviter must not move twice");
@@ -295,11 +352,11 @@ public sealed class GameSessionStateMachineTests
     {
         var counter = new CountingProcessor();
         var session = NewSession(counter);
-        session.MakeTurn(counter, InviterId, TurnAction.EndTurn); // board: turns=1
-        session.MakeTurn(counter, InviteeId, TurnAction.EndTurn); // board: turns=2
-        session.MakeTurn(counter, InviterId, TurnAction.EndTurn); // board: turns=3
+        session.MakeTurn(counter, InviterId, TurnAction.EndTurn, Now); // board: turns=1
+        session.MakeTurn(counter, InviteeId, TurnAction.EndTurn, Now); // board: turns=2
+        session.MakeTurn(counter, InviterId, TurnAction.EndTurn, Now); // board: turns=3
 
-        session.RollbackTo(counter, 1);
+        session.RollbackTo(counter, 1, Now);
 
         session.BoardState.GetProperty("turns").GetInt32().Should().Be(1);
     }
@@ -309,10 +366,10 @@ public sealed class GameSessionStateMachineTests
     {
         var counter = new CountingProcessor();
         var session = NewSession(counter);
-        session.MakeTurn(counter, InviterId, TurnAction.EndTurn);
-        session.MakeTurn(counter, InviteeId, TurnAction.EndTurn);
+        session.MakeTurn(counter, InviterId, TurnAction.EndTurn, Now);
+        session.MakeTurn(counter, InviteeId, TurnAction.EndTurn, Now);
 
-        session.RollbackTo(counter, 0);
+        session.RollbackTo(counter, 0, Now);
 
         session.BoardState.IsEmptyJson().Should().BeTrue("no turn had been played at step 0");
         session.CurrentTurnParticipantId.Should().Be(InviterId, "the first seat moves first");
@@ -323,11 +380,11 @@ public sealed class GameSessionStateMachineTests
     {
         var session = NewSession(new WinningStubProcessor(InviterId, finishOnStep: 2));
         var processor = new WinningStubProcessor(InviterId, finishOnStep: 2);
-        session.MakeTurn(processor, InviterId, TurnAction.EndTurn); // step 1
-        session.MakeTurn(processor, InviteeId, TurnAction.EndTurn); // step 2 — finishes, inviter wins
+        session.MakeTurn(processor, InviterId, TurnAction.EndTurn, Now); // step 1
+        session.MakeTurn(processor, InviteeId, TurnAction.EndTurn, Now); // step 2 — finishes, inviter wins
         session.Status.Should().Be(GameSessionStatus.Finished);
 
-        session.RollbackTo(processor, 1);
+        session.RollbackTo(processor, 1, Now);
 
         session.Status.Should().Be(GameSessionStatus.InProgress);
         session.FinishedAtUtc.Should().BeNull();
@@ -342,10 +399,10 @@ public sealed class GameSessionStateMachineTests
     {
         var viewing = new ViewingStubProcessor();
         var session = NewSession(viewing);
-        session.MakeTurn(viewing, InviterId, TurnAction.EndTurn);
-        session.MakeTurn(viewing, InviteeId, TurnAction.EndTurn);
+        session.MakeTurn(viewing, InviterId, TurnAction.EndTurn, Now);
+        session.MakeTurn(viewing, InviteeId, TurnAction.EndTurn, Now);
 
-        session.RollbackTo(viewing, 1);
+        session.RollbackTo(viewing, 1, Now);
 
         var evt = session.DomainEvents.OfType<GameSessionRolledBackDomainEvent>().Single();
         evt.StepNumber.Should().Be(1);
@@ -359,11 +416,11 @@ public sealed class GameSessionStateMachineTests
     public void RollbackTo_WithoutTheJournalLoaded_ShouldRefuse_RatherThanCorruptTheGame()
     {
         var session = NewStubSession();
-        session.MakeTurn(_processor, InviterId, TurnAction.EndTurn);
-        session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn);
+        session.MakeTurn(_processor, InviterId, TurnAction.EndTurn, Now);
+        session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn, Now);
         session.LoadJournal([], []); // as if loaded from the DB without its journal
 
-        var act = () => session.RollbackTo(_processor, 1);
+        var act = () => session.RollbackTo(_processor, 1, Now);
 
         act.Should().Throw<InvalidOperationException>();
     }
@@ -373,7 +430,7 @@ public sealed class GameSessionStateMachineTests
     {
         var session = NewStubSession();
 
-        var result = session.RollbackTo(_processor, 5);
+        var result = session.RollbackTo(_processor, 5, Now);
 
         result.IsSuccess.Should().BeFalse();
         result.Errors[0].Code.Should().Be("GameSession.InvalidTargetStep");
@@ -390,7 +447,7 @@ public sealed class GameSessionStateMachineTests
             JsonSerializer.SerializeToElement(new { viewer = targetPlayerId });
 
         public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId) =>
-            new(NextOf(state, playerId), IsFinished: false, NewBoardState: state.BoardState);
+            new(NextOf(state, playerId), IsFinished: false, NewBoardState: state.BoardState, Move: null);
     }
 
     /// <summary>Processor whose board counts the turns played — makes a restored board observable.</summary>
@@ -406,7 +463,7 @@ public sealed class GameSessionStateMachineTests
         {
             var turns = state.BoardState.IsEmptyJson() ? 0 : state.BoardState.GetProperty("turns").GetInt32();
             return new(NextOf(state, playerId), IsFinished: false,
-                NewBoardState: JsonSerializer.SerializeToElement(new { turns = turns + 1 }));
+                NewBoardState: JsonSerializer.SerializeToElement(new { turns = turns + 1 }), Move: null);
         }
     }
 
@@ -421,9 +478,24 @@ public sealed class GameSessionStateMachineTests
 
         public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId) =>
             state.CurrentStepNumber + 1 >= finishOnStep
-                ? new(winner, IsFinished: true, NewBoardState: state.BoardState,
+                ? new(winner, IsFinished: true, NewBoardState: state.BoardState, Move: null,
                     Outcome: GameOutcome.SingleWinner(winner, state.ParticipantIds.Where(p => p != winner)))
-                : new(NextOf(state, playerId), IsFinished: false, NewBoardState: state.BoardState);
+                : new(NextOf(state, playerId), IsFinished: false, NewBoardState: state.BoardState, Move: null);
+    }
+
+    /// <summary>Processor that refuses every turn and every setup with one code, of the kind it is given.</summary>
+    private sealed class RefusingProcessor(DomainErrorKind kind, bool requiresSetup) : IGameProcessor
+    {
+        public const string Code = "Refusing.Refused";
+
+        public string GameType => "refusing-stub";
+        public bool RequiresSetup => requiresSetup;
+        public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds) => EmptyJson.Object;
+        public SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId) => throw Refusal();
+        public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId) => throw Refusal();
+        public JsonElement GetPlayerView(GameState state, Guid targetPlayerId) => EmptyJson.Object;
+
+        private DomainException Refusal() => new(Code, "Refused.", kind: kind);
     }
 
     private static Guid NextOf(GameState state, Guid playerId)

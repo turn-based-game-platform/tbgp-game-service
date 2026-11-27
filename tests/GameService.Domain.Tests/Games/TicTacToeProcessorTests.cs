@@ -63,6 +63,38 @@ public sealed class TicTacToeProcessorTests
         config.BoardSize.Should().Be(TicTacToeProcessor.DefaultBoardSize);
     }
 
+    [TestCase(2)]
+    [TestCase(11)]
+    [TestCase(1000)]
+    public void CreateConfig_aSizeTheGameIsNotPlayedOn_isRefused(int size)
+    {
+        // A board too small to be a game, or so large that every turn journals a huge board, is refused at creation.
+        var act = () => _p.CreateConfig(J(new TicTacToeProposal(size)), [X, O]);
+
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidConfig");
+    }
+
+    [TestCase(3)]
+    [TestCase(10)]
+    public void CreateConfig_aSizeWithinTheLimits_isKept(int size)
+        => _p.CreateConfig(J(new TicTacToeProposal(size)), [X, O]).Deserialize<TicTacToeConfig>(Json)!.BoardSize.Should().Be(size);
+
+    [Test]
+    public void CreateConfig_aNegativeSize_isRefused_notReplacedByTheDefault()
+    {
+        var act = () => _p.CreateConfig(J(new TicTacToeProposal(-3)), [X, O]);
+
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidConfig");
+    }
+
+    [Test]
+    public void CreateConfig_optionsThatCannotBeRead_areRefused_notReplacedByTheDefault()
+    {
+        var act = () => _p.CreateConfig(JsonSerializer.SerializeToElement(new { boardSize = "large" }), [X, O]);
+
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidConfig");
+    }
+
     [Test]
     public void CreateConfig_forOtherThanTwoPlayers_throws()
     {
@@ -109,7 +141,9 @@ public sealed class TicTacToeProcessorTests
         var state = Fresh() with { BoardState = afterX.NewBoardState };
 
         var act = () => _p.ApplyTurn(state, Move(0, 0), O);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.CellOccupied");
+        act.Should().Throw<DomainException>()
+            .Which.Should().Match<DomainException>(e => e.ErrorCode == "TicTacToe.CellOccupied" && e.Kind == DomainErrorKind.Validation,
+                "a move the rules refuse is the game's 422");
     }
 
     [Test]
@@ -124,6 +158,22 @@ public sealed class TicTacToeProcessorTests
     public void Move_withoutAnObjectPayload_throws()
     {
         var act = () => _p.ApplyTurn(Fresh(), TurnAction.Move(null), X);
+
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidMove");
+    }
+
+    [Test]
+    public void Move_withAFieldBeyondTheMoveContract_throws()
+    {
+        var act = () => _p.ApplyTurn(Fresh(), TurnAction.Move(J(new { row = 0, col = 0, note = "kept" })), X);
+
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidMove");
+    }
+
+    [Test]
+    public void Move_missingACoordinate_throws_ratherThanTakingZero()
+    {
+        var act = () => _p.ApplyTurn(Fresh(), TurnAction.Move(J(new { row = 1 })), X);
 
         act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidMove");
     }
@@ -150,6 +200,8 @@ public sealed class TicTacToeProcessorTests
     {
         var state = new GameState(Guid.CreateVersion7(), TicTacToeProcessor.GameTypeKey, [X, O], X, 0, EmptyJson.Object, EmptyJson.Object);
         var act = () => _p.ApplyTurn(state, Move(0, 0), X);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.MissingConfig");
+        act.Should().Throw<DomainException>()
+            .Which.Should().Match<DomainException>(e => e.ErrorCode == "TicTacToe.MissingConfig" && e.Kind == DomainErrorKind.Conflict,
+                "a session whose stored config cannot be read is a state the game cannot be played from (409)");
     }
 }

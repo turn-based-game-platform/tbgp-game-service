@@ -14,24 +14,21 @@ public sealed class MakeTurnCommandHandler(
     IGameSessionRepository sessionRepo,
     IGameProcessorRegistry processorRegistry,
     ICacheEvictionCollector cacheEviction,
+    TimeProvider clock,
     ILogger<MakeTurnCommandHandler> logger)
     : IRequestHandler<MakeTurnCommand, Result>
 {
     public async Task<Result> Handle(MakeTurnCommand cmd, CancellationToken ct)
     {
+        // A session that is not the caller's is answered as a missing one: the answer never tells that it exists.
         var session = await sessionRepo.GetByIdAsync(cmd.SessionId, ct);
-        if (session is null)
+        if (session is null || !session.HasParticipant(cmd.PlayerId))
         {
             return DomainErrors.GameSession.NotFound(cmd.SessionId);
         }
 
-        if (!session.HasParticipant(cmd.PlayerId))
-        {
-            return DomainErrors.GameSession.NotParticipant(cmd.SessionId, cmd.PlayerId);
-        }
-
         var processor = processorRegistry.Get(session.GameType);
-        var result = session.MakeTurn(processor, cmd.PlayerId, cmd.Action);
+        var result = session.MakeTurn(processor, cmd.PlayerId, cmd.Action, clock.GetUtcNow().UtcDateTime);
         if (result.IsSuccess)
         {
             cacheEviction.Evict(GameSessionCacheKeys.ById(cmd.SessionId));

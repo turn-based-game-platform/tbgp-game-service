@@ -82,7 +82,7 @@ public sealed class GameListTests : GameWebAppTestBase
         {
             for (var step = 1; step <= 30; step++)
             {
-                db.TurnHistory.Add(TurnHistory.Record(session, step, Guid.CreateVersion7(), TurnAction.EndTurn, EmptyJson.Object, null));
+                db.TurnHistory.Add(TurnHistory.Record(session, step, Guid.CreateVersion7(), TurnAction.EndTurn.Type, null, EmptyJson.Object, null, DateTime.UtcNow));
             }
         }
 
@@ -192,11 +192,11 @@ public sealed class GameListTests : GameWebAppTestBase
         for (var i = 0; i < 1000; i++)
         {
             var session = i % 40 == 1
-                ? GameSession.CreateFromInvite(processors.Get(TicTacToeProcessor.GameTypeKey), Guid.CreateVersion7(), J(new TicTacToeProposal(3)), Guid.CreateVersion7(), Guid.CreateVersion7())
-                : GameSession.CreateFromInvite(processors.Get(StubGameProcessor.GameTypeKey), Guid.CreateVersion7(), EmptyJson.Object, Guid.CreateVersion7(), Guid.CreateVersion7());
+                ? GameSession.CreateFromInvite(processors.Get(TicTacToeProcessor.GameTypeKey), Guid.CreateVersion7(), J(new TicTacToeProposal(3)), Guid.CreateVersion7(), Guid.CreateVersion7(), DateTime.UtcNow)
+                : GameSession.CreateFromInvite(processors.Get(StubGameProcessor.GameTypeKey), Guid.CreateVersion7(), EmptyJson.Object, Guid.CreateVersion7(), Guid.CreateVersion7(), DateTime.UtcNow);
             if (i % 50 != 0)
             {
-                session.ForceFinish(adminId).IsSuccess.Should().BeTrue();
+                session.ForceFinish(adminId, DateTime.UtcNow).IsSuccess.Should().BeTrue();
             }
 
             db.GameSessions.Add(session);
@@ -312,7 +312,8 @@ public sealed class GameListTests : GameWebAppTestBase
         for (var i = 0; i < 1200; i++)
         {
             db.GameSessions.Add(GameSession.CreateFromInvite(
-                processor, Guid.CreateVersion7(), EmptyJson.Object, players[i % players.Count], players[(i + 1) % players.Count]));
+                processor, Guid.CreateVersion7(), EmptyJson.Object, players[i % players.Count], players[(i + 1) % players.Count],
+                DateTime.UtcNow));
         }
 
         await db.SaveChangesAsync();

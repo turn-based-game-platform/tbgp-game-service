@@ -6,8 +6,14 @@ public static class DomainErrors
 {
     public static class GameSession
     {
+        public const string NotFoundCode = "GameSession.NotFound";
+
+        /// <summary>
+        /// A session that is not there — or is not the caller's: a stranger is answered as for a missing session, on reads
+        /// and commands alike, so the answer never tells that a game exists.
+        /// </summary>
         public static Error NotFound(Guid sessionId) =>
-            new("GameSession.NotFound", $"Game session '{sessionId}' was not found.",
+            new(NotFoundCode, $"Game session '{sessionId}' was not found.",
                 new Dictionary<string, object> { ["sessionId"] = sessionId }, DomainErrorKind.NotFound);
 
         public static Error NotParticipant(Guid sessionId, Guid playerId) =>

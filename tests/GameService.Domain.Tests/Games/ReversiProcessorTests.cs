@@ -78,6 +78,25 @@ public sealed class ReversiProcessorTests
             .Should().Be(new ReversiConfig(ReversiProcessor.DefaultSize));
     }
 
+    [TestCase(2)]
+    [TestCase(7)]
+    [TestCase(18)]
+    [TestCase(-8)]
+    public void CreateConfig_aSizeTheGameCannotBePlayedOn_isRefusedAtOnce(int size)
+    {
+        var act = () => _p.CreateConfig(J(new ReversiConfig(size)), [Black, White]);
+
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Reversi.InvalidConfig");
+    }
+
+    [Test]
+    public void CreateConfig_optionsThatCannotBeRead_areRefused_notReplacedByTheDefault()
+    {
+        var act = () => _p.CreateConfig(JsonSerializer.SerializeToElement(new { boardSize = "large" }), [Black, White]);
+
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Reversi.InvalidConfig");
+    }
+
     [Test]
     public void FreshBoard_hasFourCentreDiscs_twoEach()
     {
@@ -116,6 +135,21 @@ public sealed class ReversiProcessorTests
     public void Move_withoutAnObjectPayload_throws()
     {
         var act = () => _p.ApplyTurn(Fresh(8), TurnAction.Move(null), Black);
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Reversi.InvalidMove");
+    }
+
+    [Test]
+    public void Move_withAFieldBeyondTheMoveContract_throws()
+    {
+        // (2,3) is a legal opening move for Black; only the extra field is wrong.
+        var act = () => _p.ApplyTurn(Fresh(8), TurnAction.Move(J(new { row = 2, col = 3, note = "kept" })), Black);
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Reversi.InvalidMove");
+    }
+
+    [Test]
+    public void Move_missingACoordinate_throws_ratherThanTakingZero()
+    {
+        var act = () => _p.ApplyTurn(Fresh(8), TurnAction.Move(J(new { row = 2 })), Black);
         act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Reversi.InvalidMove");
     }
 

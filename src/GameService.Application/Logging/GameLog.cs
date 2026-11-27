@@ -5,7 +5,8 @@ namespace TurnBasedGame.GameService.Application.Logging;
 
 /// <summary>
 /// The game's business events, for operations (source-generated, <c>[LoggerMessage]</c>): a game started, a game ended
-/// and how, an admin's force-finish and rollback. A line names the session by id; who acted is the request's own
+/// and how, an admin's force-finish and rollback, an invite's game proposal refused. A line names the session (or the
+/// invite) by id; who acted is the request's own
 /// <c>UserId</c>, which the platform's log enricher adds to every line of a request; that the command went through is
 /// the platform's own line (<c>LoggingBehavior</c>). No line carries a board or a move. A line is written before the
 /// command commits; a commit that fails after it is logged as the command's failure, next in the same trace.
@@ -23,4 +24,7 @@ public static partial class GameLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Game {SessionId} rolled back to step {StepNumber}")]
     public static partial void GameRolledBack(ILogger logger, Guid sessionId, int stepNumber);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Invite {InviteId}'s game proposal refused: {ErrorCode}; no game created")]
+    public static partial void ProposalRefused(ILogger logger, Guid inviteId, string errorCode);
 }

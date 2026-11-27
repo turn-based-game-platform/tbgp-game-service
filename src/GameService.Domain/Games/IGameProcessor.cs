@@ -12,7 +12,12 @@ namespace TurnBasedGame.GameService.Domain.Games;
 /// here, never in the orchestrator. Everything crossing this boundary is structured JSON
 /// (<see cref="JsonElement"/>) in the game's own contracts, in and out; a processor (de)serializes them
 /// with the injected platform JSON policy (<see cref="JsonSerializerOptions"/> from <c>AddPlatformJson</c>),
-/// never with ad-hoc options of its own.
+/// never with ad-hoc options of its own. A processor refuses with a
+/// <see cref="Platform.Shared.Kernel.Primitives.DomainException"/> whose code is one of its contract's constants and
+/// whose kind is the answer: what the game's rules refuse (a move, a setup, an option) is
+/// <see cref="Platform.Shared.Kernel.Primitives.DomainErrorKind.Validation"/> (422), what the game's state cannot take
+/// now is <see cref="Platform.Shared.Kernel.Primitives.DomainErrorKind.Conflict"/> (409); the orchestrator answers with
+/// that kind as it is.
 /// </summary>
 public interface IGameProcessor
 {
@@ -42,9 +47,10 @@ public interface IGameProcessor
     SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId);
 
     /// <summary>
-    /// Applies a turn action for the given player and returns the resulting state transition (and, when
-    /// the game ends, the <see cref="GameOutcome"/>). Throws
-    /// <see cref="Platform.Shared.Kernel.Primitives.DomainException"/> on an invalid move.
+    /// Applies a turn action for the given player and returns the resulting state transition: the move as this
+    /// processor read it (<see cref="TurnResult.Move"/>, what the journal keeps) and, when the game ends, the
+    /// <see cref="GameOutcome"/>. Throws <see cref="Platform.Shared.Kernel.Primitives.DomainException"/> on an
+    /// invalid move, a field outside the game's move contract among them, and on an action the game does not have.
     /// </summary>
     TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId);
 

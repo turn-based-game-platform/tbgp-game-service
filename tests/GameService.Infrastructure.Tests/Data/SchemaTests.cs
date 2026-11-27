@@ -15,7 +15,7 @@ public sealed class SchemaTests
     {
         using var context = new GameDbContextFactory().CreateDbContext([]);
 
-        SchemaChecks.ShadowProperties(context.Model, typeof(GameSession).Assembly).Should().BeEmpty();
+        SchemaChecks.ShadowProperties(context.Model, typeof(GameSession).Assembly).ShouldBeNone();
     }
 
     [Test]

@@ -5,19 +5,18 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Testing;
+using Microsoft.Extensions.Time.Testing;
 using NUnit.Framework;
 using TurnBasedGame.Contracts.ChatService;
-using Platform.Shared.Infrastructure;
 using Platform.Shared.Kernel.Abstractions;
 using Platform.Shared.Testing;
 using Platform.Shared.Web;
-using TurnBasedGame.GameService.Application.Consumers;
 using TurnBasedGame.GameService.Application.Logging;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Games;
 using TurnBasedGame.GameService.Infrastructure;
 using TurnBasedGame.GameService.Infrastructure.Data;
+using TurnBasedGame.GameService.Infrastructure.Messaging;
 
 namespace TurnBasedGame.GameService.Integration.Tests;
 
@@ -28,6 +27,7 @@ namespace TurnBasedGame.GameService.Integration.Tests;
 [TestFixture]
 public sealed class InviteAcceptedConsumerTests
 {
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2030, 1, 1, 12, 0, 0, TimeSpan.Zero));
     private ServiceProvider _provider = null!;
     private ITestHarness _harness = null!;
 
@@ -46,6 +46,7 @@ public sealed class InviteAcceptedConsumerTests
         services.AddSingleton<IConfiguration>(configuration);
         services.AddPlatformJson();
         services.AddGameInfrastructure(configuration);
+        services.AddSingleton<TimeProvider>(_clock);
         services.AddScoped<ICurrentUserProvider, TestCurrentUserProvider>();
         services.AddMassTransitTestHarness(cfg => cfg.AddConsumer<InviteAcceptedConsumer>());
 
@@ -102,6 +103,34 @@ public sealed class InviteAcceptedConsumerTests
         session.Participants.Should().HaveCount(2);
         session.Participants.Select(p => p.PlayerId).Should().Contain(new[] { inviterId, inviteeId });
         session.CurrentTurnParticipantId.Should().Be(inviterId, "the inviter moves first");
+    }
+
+    [Test]
+    public async Task InviteAccepted_ShouldStartTheSessionAtTheServicesClock()
+    {
+        var inviteId = Guid.CreateVersion7();
+        var now = _clock.GetUtcNow().UtcDateTime;
+
+        TestLog.Act("an accepted invite arrives");
+        await _harness.Bus.Publish(new InviteAcceptedEvent
+        {
+            EventId = Guid.CreateVersion7(),
+            OccurredAtUtc = DateTime.UtcNow,
+            CorrelationId = Guid.CreateVersion7(),
+            InviteId = inviteId,
+            ConversationId = Guid.CreateVersion7(),
+            InviterId = Guid.CreateVersion7(),
+            InviteeId = Guid.CreateVersion7(),
+            ProposedConfig = "{}"
+        });
+        var session = await WaitForSessionAsync(inviteId, TimeSpan.FromSeconds(10));
+
+        TestLog.Assert("created and started at the clock's now, not the machine's");
+        session.Should().NotBeNull();
+        session!.CreatedAtUtc.Should().Be(now);
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        (await db.SessionStateHistory.SingleAsync(s => s.GameSessionId == session.Id)).OccurredAtUtc.Should().Be(now);
     }
 
     [Test]
@@ -195,24 +224,66 @@ public sealed class InviteAcceptedConsumerTests
             .Should().ContainSingle();
     }
 
+    [TestCase("not json", "Proposal.Malformed")]
+    [TestCase("""["tictactoe"]""", "Proposal.Malformed")]
+    [TestCase("""{"gameType":7}""", "Proposal.Malformed")]
+    [TestCase("""{"gameType":"chess"}""", "Proposal.UnknownGame")]
+    [TestCase("""{"gameType":"battleship","boardSize":50}""", "Battleship.InvalidConfig")]
+    [TestCase("""{"gameType":"reversi","boardSize":"large"}""", "Reversi.InvalidConfig")]
+    public async Task InviteAccepted_WithAProposalNoGameTakes_ShouldBeRefused_NotSubstituted(string proposal, string code)
+    {
+        TestLog.Arrange("an accepted invite whose proposal no game can be created from");
+        var acceptance = new InviteAcceptedEvent
+        {
+            EventId = Guid.CreateVersion7(),
+            OccurredAtUtc = DateTime.UtcNow,
+            CorrelationId = Guid.CreateVersion7(),
+            InviteId = Guid.CreateVersion7(),
+            ConversationId = Guid.CreateVersion7(),
+            InviterId = Guid.CreateVersion7(),
+            InviteeId = Guid.CreateVersion7(),
+            ProposedConfig = proposal
+        };
+
+        TestLog.Act("deliver it");
+        await _harness.Bus.Publish(acceptance);
+        var consumed = await WaitForConsumedAsync(acceptance.EventId, TimeSpan.FromSeconds(10));
+
+        TestLog.Assert("consumed without a fault (no retries, no error queue), no game — not a stub, not a default — and the refusal logged");
+        consumed.Should().NotBeNull("the consumer took the message");
+        consumed!.Exception.Should().BeNull();
+        using var scope = _provider.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        (await db.GameSessions.AnyAsync(s => s.OriginId == acceptance.InviteId)).Should().BeFalse();
+        _provider.GetFakeLogCollector().GetSnapshot()
+            .Where(record => record.Level == LogLevel.Warning
+                && record.StructuredState!.Contains(new KeyValuePair<string, string?>("InviteId", acceptance.InviteId.ToString()))
+                && record.StructuredState!.Contains(new KeyValuePair<string, string?>("ErrorCode", code)))
+            .Should().ContainSingle();
+    }
+
+    // Polled, not the harness's Any: on a harness shared by the fixture, Any answers at once once the bus has been idle.
+    private async Task<IReceivedMessage<InviteAcceptedEvent>?> WaitForConsumedAsync(Guid eventId, TimeSpan timeout)
+    {
+        IReceivedMessage<InviteAcceptedEvent>? consumed = null;
+        await Eventually.TrueAsync(
+            () => (consumed = _harness.Consumed.Select<InviteAcceptedEvent>(c => c.Context.Message.EventId == eventId).FirstOrDefault()) is not null,
+            timeout);
+        return consumed;
+    }
+
     private async Task<GameSession?> WaitForSessionAsync(Guid inviteId, TimeSpan timeout)
     {
-        var deadline = DateTime.UtcNow + timeout;
-        while (DateTime.UtcNow < deadline)
+        GameSession? session = null;
+        await Eventually.TrueAsync(async () =>
         {
             using var scope = _provider.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-            var session = await db.GameSessions
+            session = await db.GameSessions
                 .Include(s => s.Participants)
                 .FirstOrDefaultAsync(s => s.OriginId == inviteId);
-            if (session is not null)
-            {
-                return session;
-            }
-
-            await Task.Delay(100);
-        }
-
-        return null;
+            return session is not null;
+        }, timeout);
+        return session;
     }
 }

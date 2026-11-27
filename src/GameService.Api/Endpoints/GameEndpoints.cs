@@ -3,7 +3,6 @@ using System.Text.Json;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
 using Platform.Shared.Kernel.Paging;
-using Platform.Shared.Kernel.Primitives;
 using Platform.Shared.Security;
 using Platform.Shared.Web;
 using TurnBasedGame.GameService.Application.Commands.ForceFinish;
@@ -45,44 +44,26 @@ public static class GameEndpoints
         [FromQuery] int limit = ListLimits.DefaultLimit, [FromQuery] string? before = null, [FromQuery] string? after = null,
         [FromQuery] string? sort = null, [FromQuery] EnumName<GameSessionStatus>? status = null, [FromQuery] string? gameType = null)
     {
-        if (!Guid.TryParse(userContext.UserId, out var userId))
-        {
-            return Results.Unauthorized();
-        }
-
         var page = new CursorPageRequest(limit, before, after, sort);
-        return Results.Ok(await mediator.Send(new GetMySessionsQuery(userId, page, status?.Value, gameType), ct));
+        return Results.Ok(await mediator.Send(new GetMySessionsQuery(userContext.RequireUserId(), page, status?.Value, gameType), ct));
     }
 
-    private static async Task<IResult> GetSession(Guid id, IMediator mediator, IUserContext userContext, CancellationToken ct)
+    private static async Task<IResult> GetSession(Guid id, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
-        if (!Guid.TryParse(userContext.UserId, out var userId))
-        {
-            return Results.Unauthorized();
-        }
-
-        var result = await mediator.Send(new GetSessionQuery(id, userId), ct);
-        return result is null ? Results.NotFound() : Results.Ok(result);
+        var result = await mediator.Send(new GetSessionQuery(id, userContext.RequireUserId()), ct);
+        return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem(http);
     }
 
     private static async Task<IResult> SubmitSetup(Guid id, SubmitSetupRequest request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
-        if (!Guid.TryParse(userContext.UserId, out var userId))
-        {
-            return Results.Unauthorized();
-        }
-
         // A missing setup reaches the processor as Undefined, which rejects it with its own typed error (422).
-        var result = await mediator.Send(new SubmitSetupCommand(id, userId, request.Setup ?? default), ct);
+        var result = await mediator.Send(new SubmitSetupCommand(id, userContext.RequireUserId(), request.Setup ?? default), ct);
         return result.ToProblem(http);
     }
 
     private static async Task<IResult> MakeTurn(Guid id, MakeTurnRequest request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
-        if (!Guid.TryParse(userContext.UserId, out var userId))
-        {
-            return Results.Unauthorized();
-        }
+        var userId = userContext.RequireUserId();
 
         // Anything but a named action fails binding (a 400 naming "action"); only the compiler still asks for the last arm.
         var action = request.Action switch
@@ -109,24 +90,19 @@ public static class GameEndpoints
 
     // A session's history: its turns as a cursor feed by step, and its status transitions (few, and bounded).
     private static async Task<IResult> GetSessionHistory(
-        Guid id, IMediator mediator, CancellationToken ct,
+        Guid id, IMediator mediator, HttpContext http, CancellationToken ct,
         [FromQuery] int limit = ListLimits.DefaultLimit, [FromQuery] string? before = null, [FromQuery] string? after = null,
         [FromQuery] string? sort = null)
     {
-        var (turns, states) = await mediator.Send(new GetSessionHistoryQuery(id, new CursorPageRequest(limit, before, after, sort)), ct);
-        return Results.Ok(new { turns, states });
+        var result = await mediator.Send(new GetSessionHistoryQuery(id, new CursorPageRequest(limit, before, after, sort)), ct);
+        return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem(http);
     }
 
     private static async Task<IResult> ForceFinish(
         Guid id, ForceFinishRequest? request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
-        if (!Guid.TryParse(userContext.UserId, out var adminId))
-        {
-            return Results.Unauthorized();
-        }
-
         // No body ends the game without a result (aborted); a body carries the admin's verdict.
-        var cmd = new ForceFinishCommand(id, adminId, request?.EndKind ?? GameEndKind.Aborted, request?.WinnerId);
+        var cmd = new ForceFinishCommand(id, userContext.RequireUserId(), request?.EndKind ?? GameEndKind.Aborted, request?.WinnerId);
         var result = await mediator.Send(cmd, ct);
         return result.ToProblem(http);
     }
