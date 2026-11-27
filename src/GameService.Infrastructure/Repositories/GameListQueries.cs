@@ -7,7 +7,7 @@ using TurnBasedGame.GameService.Infrastructure.Data;
 namespace TurnBasedGame.GameService.Infrastructure.Repositories;
 
 /// <summary>
-/// The game lists' queries, each served by an index (<c>lists.en.md</c>) — built here so that the repositories run them
+/// The game lists' queries, each served by an index — built here so that the repositories run them
 /// and the list test checks the very same SQL.
 /// </summary>
 public static class GameListQueries

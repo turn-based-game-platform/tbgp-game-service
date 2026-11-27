@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Platform.Shared.Kernel.Primitives;
 
 namespace TurnBasedGame.GameService.Domain.Games;
 
@@ -10,10 +9,11 @@ namespace TurnBasedGame.GameService.Domain.Games;
 internal static class GameProposal
 {
     /// <summary>
-    /// Reads the initiator's proposal; an empty or malformed proposal yields null, i.e. the game's defaults
-    /// (fields the game does not know — such as the <c>gameType</c> selector — are ignored).
+    /// Reads the initiator's proposal; an empty one yields null, i.e. the game's defaults (fields the game does not
+    /// know — such as the <c>gameType</c> selector — are ignored). Options that cannot be read are refused with the
+    /// game's <paramref name="invalidCode"/>, never replaced by the defaults.
     /// </summary>
-    public static T? Read<T>(JsonElement proposedConfig, JsonSerializerOptions jsonOptions) where T : class
+    public static T? Read<T>(JsonElement proposedConfig, JsonSerializerOptions jsonOptions, string invalidCode) where T : class
     {
         if (proposedConfig.ValueKind != JsonValueKind.Object || proposedConfig.IsEmptyJson())
         {
@@ -26,16 +26,16 @@ internal static class GameProposal
         }
         catch (JsonException)
         {
-            return null;
+            throw GameRefusal.Illegal(invalidCode, "The game's options cannot be read.");
         }
     }
 
-    /// <summary>Throws when the game is offered a seat count it cannot be played with.</summary>
-    public static void RequirePlayers(IReadOnlyList<Guid> participantIds, int count, string gamePrefix)
+    /// <summary>Refuses, with the game's own <paramref name="code"/>, a seat count the game cannot be played with.</summary>
+    public static void RequirePlayers(IReadOnlyList<Guid> participantIds, int count, string code)
     {
         if (participantIds.Count != count)
         {
-            throw new DomainException($"{gamePrefix}.PlayerCount", $"This game needs exactly {count} players.",
+            throw GameRefusal.Illegal(code, $"This game needs exactly {count} players.",
                 new Dictionary<string, object> { ["expected"] = count, ["actual"] = participantIds.Count });
         }
     }

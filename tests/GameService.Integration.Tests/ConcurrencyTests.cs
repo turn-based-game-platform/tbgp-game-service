@@ -67,7 +67,7 @@ public sealed class ConcurrencyTests
             var repo = seedScope.ServiceProvider.GetRequiredService<IGameSessionRepository>();
             var db = seedScope.ServiceProvider.GetRequiredService<GameDbContext>();
             var session = GameSession.CreateFromInvite(
-                new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviter, invitee);
+                new StubGameProcessor(), Guid.CreateVersion7(), EmptyJson.Object, inviter, invitee, DateTime.UtcNow);
             await repo.AddAsync(session, CancellationToken.None);
             await db.SaveChangesAsync();
             sessionId = session.Id;
@@ -84,11 +84,11 @@ public sealed class ConcurrencyTests
         var sessionB = await dbB.GameSessions.Include(s => s.Participants).FirstAsync(s => s.Id == sessionId);
 
         // A moves first and commits — the row's xmin advances.
-        sessionA.MakeTurn(processor, inviter, TurnAction.EndTurn);
+        sessionA.MakeTurn(processor, inviter, TurnAction.EndTurn, DateTime.UtcNow);
         await dbA.SaveChangesAsync();
 
         // B acts on its now-stale snapshot — the xmin concurrency token check must fail.
-        sessionB.MakeTurn(processor, inviter, TurnAction.EndTurn);
+        sessionB.MakeTurn(processor, inviter, TurnAction.EndTurn, DateTime.UtcNow);
         var act = async () => await dbB.SaveChangesAsync();
 
         await act.Should().ThrowAsync<DbUpdateConcurrencyException>();

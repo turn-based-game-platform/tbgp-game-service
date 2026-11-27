@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Platform.Shared.Kernel.Paging;
 using TurnBasedGame.GameService.Domain.Entities;
 
 namespace TurnBasedGame.GameService.Application.Dto;
@@ -95,6 +96,9 @@ public sealed record TurnHistoryDto
         OccurredAtUtc = entity.OccurredAtUtc
     };
 }
+
+/// <summary>A session's history: a page of its turns, and its status transitions (few, and bounded).</summary>
+public sealed record SessionHistoryDto(CursorPage<TurnHistoryDto> Turns, IReadOnlyList<SessionStateHistoryDto> States);
 
 public sealed record SessionStateHistoryDto
 {

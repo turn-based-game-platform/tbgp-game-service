@@ -14,33 +14,29 @@ namespace TurnBasedGame.GameService.Infrastructure.Persistence;
 /// </summary>
 public sealed class GameStateHistoryWriter : IStateHistoryWriter
 {
-    public async Task WriteTransitionAsync(DbContext context, EntityEntry entry, CancellationToken ct)
+    public Task WriteTransitionAsync(DbContext context, EntityEntry entry, CancellationToken ct)
     {
         if (entry.Entity is not GameSession session)
         {
-            return;
+            return Task.CompletedTask;
         }
 
+        // An entry the context does not track yet is new; one it tracks (recorded before, or the journal a rollback
+        // loaded) is already there. The tracker answers, not the database, row by row.
         var db = (GameDbContext)context;
+        AddUntracked(context, db.SessionStateHistory, session.StateHistory);
+        AddUntracked(context, db.TurnHistory, session.TurnHistory);
+        return Task.CompletedTask;
+    }
 
-        foreach (var transition in session.StateHistory)
+    private static void AddUntracked<T>(DbContext context, DbSet<T> journal, IEnumerable<T> entries) where T : class
+    {
+        foreach (var entry in entries)
         {
-            if (await db.SessionStateHistory.AnyAsync(h => h.Id == transition.Id, ct))
+            if (context.Entry(entry).State == EntityState.Detached)
             {
-                continue;
+                journal.Add(entry);
             }
-
-            await db.SessionStateHistory.AddAsync(transition, ct);
-        }
-
-        foreach (var turn in session.TurnHistory)
-        {
-            if (await db.TurnHistory.AnyAsync(h => h.Id == turn.Id, ct))
-            {
-                continue;
-            }
-
-            await db.TurnHistory.AddAsync(turn, ct);
         }
     }
 }

@@ -36,9 +36,7 @@ public sealed class GameSessionConfiguration : IEntityTypeConfiguration<GameSess
         builder.Property(x => x.FinishedAtUtc);
         builder.Property(x => x.EndKind).HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.EndReason).HasMaxLength(100);
-        builder.Property(x => x.CreatedBy).HasMaxLength(100);
         builder.Property(x => x.UpdatedAtUtc).IsRequired();
-        builder.Property(x => x.UpdatedBy).HasMaxLength(100);
         builder.HasIndex(x => new { x.Status, x.Id }, StatusIndex).HasDatabaseName(StatusIndex);
         builder.HasIndex(x => new { x.GameType, x.Id }, GameTypeIndex).HasDatabaseName(GameTypeIndex);
         builder.HasIndex(x => new { x.FinishedAtUtc, x.Id }, FinishedIndex).HasDatabaseName(FinishedIndex);
@@ -49,7 +47,6 @@ public sealed class GameSessionConfiguration : IEntityTypeConfiguration<GameSess
         builder.HasMany(x => x.Participants).WithOne().HasForeignKey(x => x.GameSessionId).OnDelete(DeleteBehavior.Cascade);
         builder.Ignore(x => x.TurnHistory);
         builder.Ignore(x => x.StateHistory);
-        builder.Property<uint>("xmin").IsRowVersion().IsConcurrencyToken();
     }
 }
 

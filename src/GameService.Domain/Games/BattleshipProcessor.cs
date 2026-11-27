@@ -26,9 +26,17 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
     // Seats carry no game meaning here (both place a fleet), so the config is just the board size.
     public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds)
     {
-        GameProposal.RequirePlayers(participantIds, 2, "Battleship");
-        var proposal = GameProposal.Read<BattleshipConfig>(proposedConfig, jsonOptions);
-        var size = proposal is { BoardSize: > 0 } ? proposal.BoardSize : MinSize;
+        GameProposal.RequirePlayers(participantIds, 2, BattleshipErrors.PlayerCount);
+        var proposal = GameProposal.Read<BattleshipConfig>(proposedConfig, jsonOptions, BattleshipErrors.InvalidConfig);
+
+        // No size (zero) takes the minimum; a size given is checked now, not stored to fail at the first setup.
+        var size = proposal is null || proposal.BoardSize == 0 ? MinSize : proposal.BoardSize;
+        if (!IsPlayable(size))
+        {
+            throw GameRefusal.Illegal(BattleshipErrors.InvalidConfig, $"Board size must be between {MinSize} and {MaxSize}.",
+                new Dictionary<string, object> { ["min"] = MinSize, ["max"] = MaxSize });
+        }
+
         return JsonSerializer.SerializeToElement(new BattleshipConfig(size), jsonOptions);
     }
 
@@ -51,40 +59,43 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
         if (action.Type == TurnAction.Finish.Type)
         {
             // Ending early with no result = abandon.
-            return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions),
-                Outcome: GameOutcome.Aborted(state.ParticipantIds, "Finished"));
+            return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions), Move: null,
+                Outcome: GameOutcome.Aborted(state.ParticipantIds, GameEndReasons.Finished));
         }
 
-        if (action.Type != "Move")
+        if (action.Type != TurnAction.MoveType)
         {
-            throw new DomainException("Battleship.InvalidAction", $"Action '{action.Type}' is not supported.");
+            throw GameRefusal.Illegal(BattleshipErrors.InvalidAction, $"Action '{action.Type}' is not supported.");
         }
 
         var opponentId = state.ParticipantIds.First(p => p != playerId);
         if (!board.Players.TryGetValue(opponentId.ToString(), out var opponent))
         {
-            throw new DomainException("Battleship.NotReady", "The opponent has no board yet.");
+            throw GameRefusal.Conflict(BattleshipErrors.NotReady, "The opponent has no board yet.");
         }
 
         var shot = ParseShot(action.Payload, board.Size);
-        if (opponent.Shots.Contains(shot))
+        var cell = new CellCoord(shot.Row, shot.Col);
+        if (opponent.Shots.Contains(cell))
         {
-            throw new DomainException("Battleship.AlreadyShot", $"Cell ({shot.Row},{shot.Col}) was already shot.",
+            throw GameRefusal.Illegal(BattleshipErrors.AlreadyShot, $"Cell ({shot.Row},{shot.Col}) was already shot.",
                 new Dictionary<string, object> { ["row"] = shot.Row, ["col"] = shot.Col });
         }
 
-        opponent.Shots.Add(shot);
+        opponent.Shots.Add(cell);
+        var recorded = JsonSerializer.SerializeToElement(shot, jsonOptions);
 
-        var hit = opponent.ShipCells().Contains(shot);
+        var hit = opponent.ShipCells().Contains(cell);
         if (hit && opponent.AllSunk())
         {
-            return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions),
-                Outcome: GameOutcome.SingleWinner(playerId, state.ParticipantIds.Where(p => p != playerId), "AllShipsSunk"));
+            return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions), Move: recorded,
+                Outcome: GameOutcome.SingleWinner(
+                    playerId, state.ParticipantIds.Where(p => p != playerId), BattleshipEndReasons.AllShipsSunk));
         }
 
         // A hit keeps the turn with the shooter; a miss passes it to the opponent.
         var next = hit ? playerId : opponentId;
-        return new TurnResult(next, IsFinished: false, board.ToState(jsonOptions));
+        return new TurnResult(next, IsFinished: false, board.ToState(jsonOptions), Move: recorded);
     }
 
     public JsonElement GetPlayerView(GameState state, Guid targetPlayerId)
@@ -126,7 +137,7 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
     {
         if (setup.ValueKind != JsonValueKind.Object)
         {
-            throw new DomainException("Battleship.InvalidSetup", "Setup must be a JSON object with a 'ships' array.");
+            throw GameRefusal.Illegal(BattleshipErrors.InvalidSetup, "Setup must be a JSON object with a 'ships' array.");
         }
 
         try
@@ -134,14 +145,15 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
             var parsed = setup.Deserialize<BattleshipSetup>(jsonOptions);
             if (parsed?.Ships is null)
             {
-                throw new DomainException("Battleship.InvalidSetup", "Setup must contain a 'ships' array.");
+                throw GameRefusal.Illegal(BattleshipErrors.InvalidSetup, "Setup must contain a 'ships' array.");
             }
 
             return parsed.Ships.Select(s => s.ToList()).ToList();
         }
         catch (JsonException)
         {
-            throw new DomainException("Battleship.InvalidSetup", "Setup must be a JSON object with a 'ships' array of ships, each an array of {row,col} cells.");
+            throw GameRefusal.Illegal(BattleshipErrors.InvalidSetup,
+                "Setup must be a JSON object with a 'ships' array of ships, each an array of {row,col} cells.");
         }
     }
 
@@ -153,28 +165,29 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
         {
             if (ship.Count == 0)
             {
-                throw new DomainException("Battleship.InvalidShip", "A ship has no cells.");
+                throw GameRefusal.Illegal(BattleshipErrors.InvalidShip, "A ship has no cells.");
             }
 
             foreach (var cell in ship)
             {
                 if (cell.Row < 0 || cell.Row >= size || cell.Col < 0 || cell.Col >= size)
                 {
-                    throw new DomainException("Battleship.OutOfBounds", "A ship cell is out of bounds.",
+                    throw GameRefusal.Illegal(BattleshipErrors.OutOfBounds, "A ship cell is out of bounds.",
                         new Dictionary<string, object> { ["row"] = cell.Row, ["col"] = cell.Col, ["size"] = size });
                 }
             }
 
             if (!IsStraightContiguous(ship))
             {
-                throw new DomainException("Battleship.InvalidShip", "A ship must be a straight, contiguous horizontal or vertical line.");
+                throw GameRefusal.Illegal(BattleshipErrors.InvalidShip,
+                    "A ship must be a straight, contiguous horizontal or vertical line.");
             }
 
             foreach (var cell in ship)
             {
                 if (!occupied.Add(cell))
                 {
-                    throw new DomainException("Battleship.Overlap", "Ships overlap.");
+                    throw GameRefusal.Illegal(BattleshipErrors.Overlap, "Ships overlap.");
                 }
             }
         }
@@ -196,7 +209,7 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
                         var neighbour = new CellCoord(cell.Row + dr, cell.Col + dc);
                         if (occupied.Contains(neighbour) && !ship.Contains(neighbour))
                         {
-                            throw new DomainException("Battleship.Touching", "Ships must not touch, even diagonally.");
+                            throw GameRefusal.Illegal(BattleshipErrors.Touching, "Ships must not touch, even diagonally.");
                         }
                     }
                 }
@@ -210,7 +223,7 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
         {
             if (!actual.TryGetValue(length, out var have) || have != count)
             {
-                throw new DomainException("Battleship.WrongFleet",
+                throw GameRefusal.Illegal(BattleshipErrors.WrongFleet,
                     $"Fleet must have exactly {count} ship(s) of length {length} for a {size}x{size} board.",
                     new Dictionary<string, object> { ["length"] = length, ["expected"] = count, ["actual"] = have, ["size"] = size });
             }
@@ -218,7 +231,8 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
 
         if (actual.Keys.Any(len => !required.ContainsKey(len)))
         {
-            throw new DomainException("Battleship.WrongFleet", $"Fleet contains a ship of an unexpected length for a {size}x{size} board.");
+            throw GameRefusal.Illegal(BattleshipErrors.WrongFleet,
+                $"Fleet contains a ship of an unexpected length for a {size}x{size} board.");
         }
     }
 
@@ -258,11 +272,11 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
         return true;
     }
 
-    private CellCoord ParseShot(JsonElement? payload, int size)
+    private BattleshipShot ParseShot(JsonElement? payload, int size)
     {
         if (payload is not { ValueKind: JsonValueKind.Object } json)
         {
-            throw new DomainException("Battleship.InvalidMove", "Shot payload must be a JSON object with 'row' and 'col'.");
+            throw InvalidShot();
         }
 
         BattleshipShot? shot;
@@ -272,22 +286,27 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
         }
         catch (JsonException)
         {
-            throw new DomainException("Battleship.InvalidMove", "Shot payload must be a JSON object with 'row' and 'col'.");
+            throw InvalidShot();
         }
 
         if (shot is null)
         {
-            throw new DomainException("Battleship.InvalidMove", "Shot payload must be a JSON object with 'row' and 'col'.");
+            throw InvalidShot();
         }
 
         if (shot.Row < 0 || shot.Row >= size || shot.Col < 0 || shot.Col >= size)
         {
-            throw new DomainException("Battleship.OutOfBounds", $"Shot ({shot.Row},{shot.Col}) is out of bounds.",
+            throw GameRefusal.Illegal(BattleshipErrors.OutOfBounds, $"Shot ({shot.Row},{shot.Col}) is out of bounds.",
                 new Dictionary<string, object> { ["row"] = shot.Row, ["col"] = shot.Col, ["size"] = size });
         }
 
-        return new CellCoord(shot.Row, shot.Col);
+        return shot;
     }
+
+    private static bool IsPlayable(int size) => size is >= MinSize and <= MaxSize;
+
+    private static DomainException InvalidShot()
+        => GameRefusal.Illegal(BattleshipErrors.InvalidMove, "Shot payload must be a JSON object with 'row' and 'col'.");
 
     // --- Internal opaque server state (full fleets + shots of BOTH players, never sent as-is) ---
 
@@ -311,33 +330,25 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
 
         public JsonElement ToState(JsonSerializerOptions jsonOptions) => JsonSerializer.SerializeToElement(this, jsonOptions);
 
+        // The session's stored config is the server's, checked at creation: one that cannot be read, or holds a size the
+        // game cannot be played on, is a state the game cannot go on from (409) — never replaced by the default.
         private static int ReadSize(JsonElement config, JsonSerializerOptions jsonOptions)
         {
-            var size = MinSize;
-            if (!config.IsEmptyJson())
+            BattleshipConfig? cfg;
+            try
             {
-                try
-                {
-                    var cfg = config.Deserialize<BattleshipConfig>(jsonOptions);
-                    if (cfg is not null && cfg.BoardSize > 0)
-                    {
-                        size = cfg.BoardSize;
-                    }
-                }
-                catch (JsonException)
-                {
-                    // fall back to the default size
-                }
+                cfg = config.Deserialize<BattleshipConfig>(jsonOptions);
+            }
+            catch (JsonException)
+            {
+                throw StoredConfigUnplayable();
             }
 
-            if (size < MinSize || size > MaxSize)
-            {
-                throw new DomainException("Battleship.InvalidConfig", $"Board size must be between {MinSize} and {MaxSize}.",
-                    new Dictionary<string, object> { ["min"] = MinSize, ["max"] = MaxSize });
-            }
-
-            return size;
+            return cfg is not null && IsPlayable(cfg.BoardSize) ? cfg.BoardSize : throw StoredConfigUnplayable();
         }
+
+        private static DomainException StoredConfigUnplayable()
+            => GameRefusal.Conflict(BattleshipErrors.InvalidConfig, "The session's board size cannot be played on.");
     }
 
     private sealed class BsPlayer
