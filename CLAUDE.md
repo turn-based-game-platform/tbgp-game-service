@@ -46,7 +46,7 @@ Owns the `GameSession` stateful process (Setup → InProgress → Finished): par
 
 ## Architectural Rules
 - **Clean Architecture layers:** Domain (no ext deps except Kernel) → Application (MediatR + FluentValidation) → Infrastructure (EF Core, repos, RabbitMQ/Outbox, processor registry) → Api (Minimal APIs, thin Program.cs)
-- **DDD Aggregates:** `GameSession` is the aggregate root; `SessionParticipant`, `TurnHistory`, `SessionStateHistory` are children. State changes only through explicit methods; no public setters.
+- **DDD Aggregates:** `GameSession` is the aggregate root; `SessionParticipant`, `TurnHistory`, `SessionStateHistory` are children. State changes only through explicit methods; no public setters. The journals are mapped apart from the session, yet the database holds each entry to its session (foreign keys, `RESTRICT`: a session is never deleted) — `ForeignKeyTests` hold it.
 - **GameSession state machine:** `Setup → InProgress → Finished`. The lifecycle `Status` is always `Finished` when a game ends; **how** it ended is the `GameOutcome.EndKind` (`Decided`/`Draw`/`Aborted`) on the session (an aborted game = `Finished` + `EndKind=Aborted`). The domain's `ForceFinish` accepts an explicit outcome (admin award/draw), defaulting to `Aborted`; the HTTP `force-finish` endpoint passes the admin's verdict (an optional body `{ endKind, winnerId }`).
 - **Rollback:** restore state from `targetStepNumber`, mark superseded entries `IsSuperseded = true`, append `RolledBackTo` annotation. Never delete journal entries.
 - **Namespaces = folder hierarchy:** `TurnBasedGame.GameService.Domain.Entities.GameSession`

@@ -77,7 +77,14 @@ public sealed class GameListTests : GameWebAppTestBase
         // a few dozen turns each — vacuumed and analyzed as autovacuum keeps it.
         using var scope = Factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
-        var sessions = Enumerable.Range(0, 200).Select(_ => Guid.CreateVersion7()).ToList();
+        // The turns are their sessions' — the database holds each to its session.
+        var stub = scope.ServiceProvider.GetRequiredService<IGameProcessorRegistry>().Get(StubGameProcessor.GameTypeKey);
+        var created = Enumerable.Range(0, 200)
+            .Select(_ => GameSession.CreateFromInvite(
+                stub, Guid.CreateVersion7(), EmptyJson.Object, Guid.CreateVersion7(), Guid.CreateVersion7(), DateTime.UtcNow))
+            .ToList();
+        db.GameSessions.AddRange(created);
+        var sessions = created.Select(s => s.Id).ToList();
         foreach (var session in sessions)
         {
             for (var step = 1; step <= 30; step++)
