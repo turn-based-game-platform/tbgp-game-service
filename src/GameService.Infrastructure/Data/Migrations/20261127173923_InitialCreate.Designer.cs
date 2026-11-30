@@ -12,7 +12,7 @@ using TurnBasedGame.GameService.Infrastructure.Data;
 namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(GameDbContext))]
-    [Migration("20261108161751_InitialCreate")]
+    [Migration("20261127173923_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -20,7 +20,7 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -526,6 +526,26 @@ namespace TurnBasedGame.GameService.Infrastructure.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_game_session_players_game_sessions_game_session_id");
+                });
+
+            modelBuilder.Entity("TurnBasedGame.GameService.Domain.Entities.SessionStateHistory", b =>
+                {
+                    b.HasOne("TurnBasedGame.GameService.Domain.Entities.GameSession", null)
+                        .WithMany()
+                        .HasForeignKey("GameSessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_session_state_history_game_sessions_game_session_id");
+                });
+
+            modelBuilder.Entity("TurnBasedGame.GameService.Domain.Entities.TurnHistory", b =>
+                {
+                    b.HasOne("TurnBasedGame.GameService.Domain.Entities.GameSession", null)
+                        .WithMany()
+                        .HasForeignKey("GameSessionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_turn_history_game_sessions_game_session_id");
                 });
 
             modelBuilder.Entity("TurnBasedGame.GameService.Domain.Entities.GameSession", b =>

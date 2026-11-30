@@ -5,6 +5,7 @@ using FluentAssertions;
 using NUnit.Framework;
 using Platform.Shared.Kernel.Serialization;
 using Platform.Shared.Security;
+using Platform.Shared.Testing;
 using TurnBasedGame.GameService.Domain.Games;
 
 namespace TurnBasedGame.GameService.Integration.Tests;
@@ -60,9 +61,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         using var client = AsPlayer(Guid.Empty);
         var response = await client.GetAsync("/sessions/mine");
 
-        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode").GetString()
-            .Should().Be(UserContext.UnauthenticatedErrorCode);
+        await response.ShouldBeProblemAsync(HttpStatusCode.Unauthorized, UserContext.UnauthenticatedErrorCode);
     }
 
     [Test]
@@ -150,9 +149,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         var response = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns",
             new { action = "Move", payload = new { row = 9, col = 9 } });
 
-        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
-        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode").GetString()
-            .Should().Be("TicTacToe.OutOfBounds");
+        await response.ShouldBeProblemAsync(HttpStatusCode.UnprocessableEntity, "TicTacToe.OutOfBounds");
     }
 
     [Test]
@@ -165,9 +162,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         var response = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns",
             new { action = "Move", payload = new { row = 1, col = 1, note = "kept" } });
 
-        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
-        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode").GetString()
-            .Should().Be("TicTacToe.InvalidMove");
+        await response.ShouldBeProblemAsync(HttpStatusCode.UnprocessableEntity, "TicTacToe.InvalidMove");
         var body = await client.GetFromJsonAsync<JsonElement>($"/sessions/{session.Id}");
         body.GetProperty("boardState").Deserialize<TicTacToeView>(Json)!.Cells.Should().OnlyContain(c => c == null);
     }

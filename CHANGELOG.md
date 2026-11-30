@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-11-29
+
+### Fixed
+
+- **The database holds a session's journals to their session** (foreign keys on the turns and the status
+  transitions, kept apart from the session): an entry of no session was refused only by the code that wrote it. The
+  schema's one migration is made anew.
+
+### Dependencies
+
+- Bumped `Platform.Shared.*` to **1.33.0** (a line per consumed message; an expired token refused after 30 seconds)
+  and `TurnBasedGame.Contracts` to **1.2.0** (the identity service's new events, which this service does not consume),
+  past 1.31.0, whose new package (a backend-for-frontend's) this service does not use. The tests assert an error answer — its status, its error code and its trace id — with the platform's helper
+  (`ShouldBeProblemAsync`, `ShouldAllBeProblemsAsync`) in place of a copy of their own and hand-written reads of the
+  body: a status alone passes on a route that does not exist, and a list of answers is named whole.
+
 ## [0.7.0] - 2026-11-27
 
 ### Security

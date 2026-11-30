@@ -105,9 +105,7 @@ public sealed class ForceFinishEndpointTests : GameWebAppTestBase
         var response = await AsAdmin(Guid.CreateVersion7()).PostAsJsonAsync(
             $"/admin/sessions/{sessionId}/force-finish", new { endKind = "Decided", winnerId = Guid.CreateVersion7() });
 
-        response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
-        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errorCode").GetString()
-            .Should().Be("GameSession.InvalidOutcome");
+        await response.ShouldBeProblemAsync(HttpStatusCode.UnprocessableEntity, "GameSession.InvalidOutcome");
     }
 
     private async Task<(Guid SessionId, Guid Inviter, Guid Invitee)> GameInProgressAsync()
