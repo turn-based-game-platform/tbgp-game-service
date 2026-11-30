@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The session answers a stranger as the routes do:** a setup on someone else's session is the session's
+  `GameSession.NotFound` in the domain too — it was a `GameSession.NotParticipant` (a 403) there, which the handlers'
+  own check kept from ever reaching a caller; that error is gone.
+
 ### Dependencies
 
 - Bumped `Platform.Shared.*` to **1.33.1**: the request log writes only the levels `Logging:LogLevel` lets through — at

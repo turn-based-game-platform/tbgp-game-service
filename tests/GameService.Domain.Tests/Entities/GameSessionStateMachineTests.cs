@@ -197,6 +197,19 @@ public sealed class GameSessionStateMachineTests
             .Which.Should().Match<Error>(e => e.Code == RefusingProcessor.Code && e.Kind == kind);
     }
 
+    // The aggregate answers a stranger as the handlers do: someone else's session is one it has not found.
+    [Test]
+    public void SubmitSetup_ByAStranger_ShouldBeTheSessionsNotFound()
+    {
+        var processor = new RefusingProcessor(DomainErrorKind.Validation, requiresSetup: true);
+        var session = NewSession(processor);
+
+        var result = session.SubmitSetup(processor, Guid.CreateVersion7(), EmptyJson.Object, Now);
+
+        result.Errors.Should().ContainSingle().Which.Should().Match<Error>(e =>
+            e.Code == TurnBasedGame.GameService.Domain.Errors.DomainErrors.GameSession.NotFoundCode && e.Kind == DomainErrorKind.NotFound);
+    }
+
     [Test]
     public void MakeTurn_NotYourTurn_ShouldFail()
     {

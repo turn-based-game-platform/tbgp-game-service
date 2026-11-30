@@ -185,9 +185,10 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
             return DomainErrors.GameSession.NotInSetup(Id);
         }
 
+        // Someone else's session is one this player has not found: the same answer as the handlers give.
         if (!HasParticipant(playerId))
         {
-            return DomainErrors.GameSession.NotParticipant(Id, playerId);
+            return DomainErrors.GameSession.NotFound(Id);
         }
 
         SetupResult result;
