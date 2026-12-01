@@ -183,6 +183,28 @@ public sealed class GameListTests : GameWebAppTestBase
         page.Items.Select(s => s.Id).Should().Equal(older.Id, newer.Id);
     }
 
+    // A game not finished has no end yet: it ends after every finished one — first when the latest ends come first, last
+    // when the earliest do (the database's own place of a missing value, which one index serves both ways).
+    [Test]
+    public async Task AdminSessions_ByWhenGamesEnded_ShouldTakeAGameNotFinishedAsEndingLast()
+    {
+        TestLog.Arrange("a finished game and one still played");
+        var alice = Guid.CreateVersion7();
+        await SeedFinishedAsync(alice);
+        await SeedSessionAsync(alice, Guid.CreateVersion7());
+
+        TestLog.Act("the admin lists the games by when they ended, the latest first and the earliest first");
+        using var admin = AsAdmin(Guid.CreateVersion7());
+        var latestFirst = await RegistryAsync(admin, $"sort=-finishedAt&pageSize={ListLimits.MaxLimit}");
+        var earliestFirst = await RegistryAsync(admin, $"sort=finishedAt&pageSize={ListLimits.MaxLimit}");
+
+        TestLog.Assert("the games not finished before the finished ones; the other way round, after them");
+        latestFirst.Items[0].FinishedAtUtc.Should().BeNull();
+        latestFirst.Items.SkipWhile(s => s.FinishedAtUtc is null).Should().OnlyContain(s => s.FinishedAtUtc != null);
+        earliestFirst.Items[0].FinishedAtUtc.Should().NotBeNull();
+        earliestFirst.Items.SkipWhile(s => s.FinishedAtUtc is not null).Should().OnlyContain(s => s.FinishedAtUtc == null);
+    }
+
     [Test]
     public async Task AdminSessions_ShouldRefuseABadPageSortOrStatus_UnderItsField()
     {
@@ -494,7 +516,7 @@ public sealed class GameListTests : GameWebAppTestBase
         return (error.GetProperty("field").GetString()!, error.GetProperty("code").GetString()!);
     }
 
-    private sealed record SessionRow(Guid Id, string Status, string GameType);
+    private sealed record SessionRow(Guid Id, string Status, string GameType, DateTime? FinishedAtUtc);
 
     private sealed record RegistryPage(List<SessionRow> Items, int Page, int PageSize, long TotalItems);
 
