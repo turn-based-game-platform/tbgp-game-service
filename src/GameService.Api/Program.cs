@@ -59,7 +59,7 @@ try
     // bodyless error status answer with the platform problem body.
     app.UsePlatformWeb();
 
-    // Published only where the deployment says so (Diagnostics:ApiDocument), whatever its environment's name.
+    // The API document and the page that reads it, where the deployment publishes them (Diagnostics:ApiDocument).
     app.MapPlatformOpenApi();
 
     app.UseAuthentication();
