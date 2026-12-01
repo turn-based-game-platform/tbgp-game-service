@@ -25,6 +25,14 @@ public sealed class GameListTests : GameWebAppTestBase
     private const string MySessions = "/sessions/mine";
     private const string AdminSessions = "/admin/sessions";
 
+    // The platform's answers to a refused request, as a client reads them.
+    private const string ValidationFailed = "General.Validation";
+    private const string BindingFailed = "General.BadRequest";
+    private const string OutOfRange = "Validation.InclusiveBetween";
+
+    // The last page of the largest size that still lies within the rows a registry is read by page.
+    private const int DeepestFullPage = ListLimits.MaxOffsetRows / ListLimits.MaxLimit;
+
     [Test]
     public async Task History_ShouldWalkEveryTurnOnce_InStepOrder_KeepingWhatARollbackSuperseded()
     {
@@ -61,8 +69,8 @@ public sealed class GameListTests : GameWebAppTestBase
         using var admin = AsAdmin(Guid.CreateVersion7());
         var url = $"{AdminSessions}/{session.Id}/history";
 
-        (await ErrorAsync(admin, $"{url}?limit=0")).Field.Should().Be("limit");
-        (await ErrorAsync(admin, $"{url}?limit=101")).Field.Should().Be("limit");
+        (await ErrorAsync(admin, $"{url}?limit=0")).Should().Be(("limit", OutOfRange));
+        (await ErrorAsync(admin, $"{url}?limit=101")).Should().Be(("limit", OutOfRange));
         (await ErrorAsync(admin, $"{url}?sort=occurredAt")).Should().Be(("sort", ListErrorCodes.SortNotAllowed));
 
         // A cursor of another order is not this feed's: it is refused under the parameter it was sent in.
@@ -180,10 +188,28 @@ public sealed class GameListTests : GameWebAppTestBase
     {
         using var admin = AsAdmin(Guid.CreateVersion7());
 
-        (await ErrorAsync(admin, $"{AdminSessions}?page=0")).Field.Should().Be("page");
-        (await ErrorAsync(admin, $"{AdminSessions}?pageSize=101")).Field.Should().Be("pageSize");
+        (await ErrorAsync(admin, $"{AdminSessions}?page=0")).Should().Be(("page", "Validation.GreaterThanOrEqual"));
+        (await ErrorAsync(admin, $"{AdminSessions}?pageSize=101")).Should().Be(("pageSize", OutOfRange));
         (await ErrorAsync(admin, $"{AdminSessions}?sort=status")).Should().Be(("sort", ListErrorCodes.SortNotAllowed));
-        (await ErrorAsync(admin, $"{AdminSessions}?status=9")).Field.Should().Be("status");
+        (await ErrorAsync(admin, $"{AdminSessions}?status=9", BindingFailed)).Should().Be(("status", "Request.InvalidValue"));
+    }
+
+    // A registry is read by page only so deep: past it the database would walk every row before the page to throw them away.
+    [TestCase(DeepestFullPage + 1, ListLimits.MaxLimit)]
+    [TestCase(int.MaxValue, 1)]
+    public async Task AdminSessions_ShouldRefuseAPageDeeperThanTheRegistryReads_UnderPage(int page, int pageSize)
+    {
+        using var admin = AsAdmin(Guid.CreateVersion7());
+
+        (await ErrorAsync(admin, $"{AdminSessions}?page={page}&pageSize={pageSize}")).Should().Be(("page", ListErrorCodes.PageTooDeep));
+    }
+
+    [Test]
+    public async Task AdminSessions_ShouldReadTheDeepestPageTheRegistryAllows()
+    {
+        using var admin = AsAdmin(Guid.CreateVersion7());
+
+        (await RegistryAsync(admin, $"page={DeepestFullPage}&pageSize={ListLimits.MaxLimit}")).Page.Should().Be(DeepestFullPage);
     }
 
     [Test]
@@ -285,10 +311,10 @@ public sealed class GameListTests : GameWebAppTestBase
     {
         using var client = AsPlayer(Guid.CreateVersion7());
 
-        (await ErrorAsync(client, $"{MySessions}?limit=0")).Field.Should().Be("limit");
-        (await ErrorAsync(client, $"{MySessions}?limit=101")).Field.Should().Be("limit");
+        (await ErrorAsync(client, $"{MySessions}?limit=0")).Should().Be(("limit", OutOfRange));
+        (await ErrorAsync(client, $"{MySessions}?limit=101")).Should().Be(("limit", OutOfRange));
         (await ErrorAsync(client, $"{MySessions}?sort=createdAt")).Should().Be(("sort", ListErrorCodes.SortNotAllowed));
-        (await ErrorAsync(client, $"{MySessions}?status=9")).Field.Should().Be("status");
+        (await ErrorAsync(client, $"{MySessions}?status=9", BindingFailed)).Should().Be(("status", "Request.InvalidValue"));
 
         // A cursor of another order is not this feed's: it is refused under the parameter it was sent in.
         var foreign = new PageCursor("name,id", [JsonSerializer.SerializeToElement("a")], Guid.CreateVersion7()).Encode();
@@ -304,7 +330,7 @@ public sealed class GameListTests : GameWebAppTestBase
     {
         using var client = AsPlayer(Guid.CreateVersion7());
 
-        (await ErrorAsync(client, $"{MySessions}?status={status}")).Should().Be(("status", "Request.InvalidValue"));
+        (await ErrorAsync(client, $"{MySessions}?status={status}", BindingFailed)).Should().Be(("status", "Request.InvalidValue"));
     }
 
     [Test]
@@ -340,11 +366,61 @@ public sealed class GameListTests : GameWebAppTestBase
                 plan.Should().NotContain("game_sessions", "a page reads only the player's own rows, however deep the cursor is");
             }
 
-            // A filter is read off the same rows.
-            await ListChecks.AssertIndexedAsync(db,
-                GameListQueries.MySeatsFeed(db, players[0], GameSessionStatus.InProgress, null).ToCursorQuery(GameListQueries.MySeats, cursor),
-                "game_session_players", GameSessionPlayerConfiguration.PlayerSessionsIndex);
+            // A filter — a status, a game, or both — is read off the same rows.
+            foreach (var (status, gameType) in new (GameSessionStatus?, string?)[]
+            {
+                (GameSessionStatus.InProgress, null),
+                (null, TicTacToeProcessor.GameTypeKey),
+                (GameSessionStatus.InProgress, TicTacToeProcessor.GameTypeKey),
+            })
+            {
+                await ListChecks.AssertIndexedAsync(db,
+                    GameListQueries.MySeatsFeed(db, players[0], status, gameType).ToCursorQuery(GameListQueries.MySeats, cursor),
+                    "game_session_players", GameSessionPlayerConfiguration.PlayerSessionsIndex);
+            }
         }
+    }
+
+    [Test]
+    public async Task ASession_ShouldBeReadByItsIndexes_WithItsSeats_ItsTransitions_AndByItsInvite()
+    {
+        // Which index the planner takes depends on the statistics, so the tables hold what live ones would — many games of
+        // two seats, one or two transitions each — vacuumed and analyzed as autovacuum keeps them.
+        using var scope = Factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
+        var stub = scope.ServiceProvider.GetRequiredService<IGameProcessorRegistry>().Get(StubGameProcessor.GameTypeKey);
+        var adminId = Guid.CreateVersion7();
+        var sessions = new List<GameSession>();
+        for (var i = 0; i < 1000; i++)
+        {
+            var session = GameSession.CreateFromInvite(
+                stub, Guid.CreateVersion7(), EmptyJson.Object, Guid.CreateVersion7(), Guid.CreateVersion7(), DateTime.UtcNow);
+            if (i % 2 == 0)
+            {
+                session.ForceFinish(adminId, DateTime.UtcNow).IsSuccess.Should().BeTrue();
+            }
+
+            sessions.Add(session);
+        }
+
+        db.GameSessions.AddRange(sessions);
+        await db.SaveChangesAsync();
+        await AnalyzeAsync(db, typeof(GameSession), typeof(GameSessionPlayer), typeof(SessionStateHistory));
+        var one = sessions[^1];
+
+        // The session with its seats, as a command loads it (the first one found).
+        var withSeats = GameSessionQueries.WithSeats(db, one.Id).Take(1);
+        await ListChecks.AssertIndexedAsync(db, withSeats, "game_sessions", ModelIndexes.PrimaryKeyOf<GameSession>(db));
+        await ListChecks.AssertIndexedAsync(db, withSeats, "game_session_players",
+            ModelIndexes.On<GameSessionPlayer>(db, nameof(GameSessionPlayer.GameSessionId)));
+
+        // Its status transitions, as the admin's history reads them.
+        await ListChecks.AssertIndexedAsync(db, GameListQueries.Transitions(db, one.Id), "session_state_history",
+            ModelIndexes.On<SessionStateHistory>(db, nameof(SessionStateHistory.GameSessionId)));
+
+        // The check of one session per invite, as the consumer asks it.
+        await ListChecks.AssertIndexedAsync(db, GameSessionQueries.OfOrigin(db, one.OriginType, one.OriginId), "game_sessions",
+            ModelIndexes.On<GameSession>(db, nameof(GameSession.OriginType), nameof(GameSession.OriginId)));
     }
 
     private static readonly JsonSerializerOptions Json = PlatformJson.CreateDefault();
@@ -408,11 +484,13 @@ public sealed class GameListTests : GameWebAppTestBase
         return (await response.Content.ReadFromJsonAsync<CursorPage<T>>())!;
     }
 
-    private static async Task<(string Field, string Code)> ErrorAsync(HttpClient client, string url)
+    // The one entry of a refused request — its field and its code — in the platform's problem: a value the validator
+    // refused, or one that could not be bound.
+    private static async Task<(string Field, string Code)> ErrorAsync(HttpClient client, string url, string errorCode = ValidationFailed)
     {
         var response = await client.GetAsync(url);
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var error = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").EnumerateArray().Single();
+        var problem = await response.ShouldBeProblemAsync(HttpStatusCode.BadRequest, errorCode);
+        var error = problem.GetProperty("errors").EnumerateArray().Single();
         return (error.GetProperty("field").GetString()!, error.GetProperty("code").GetString()!);
     }
 
