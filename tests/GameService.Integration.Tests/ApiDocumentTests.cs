@@ -57,7 +57,8 @@ public sealed class ApiDocumentTests : GameWebAppTestBase
     [Test]
     public void ARollbacksTargetStep_ShouldCarryTheEarliestStepInTheDocument()
     {
-        var step = _document.GetProperty("components").GetProperty("schemas").GetProperty("RollbackRequest").GetProperty("properties").GetProperty("targetStepNumber");
+        var step = _document.GetProperty("components").GetProperty("schemas").GetProperty("RollbackRequest")
+            .GetProperty("properties").GetProperty("targetStepNumber");
 
         step.TryGetProperty("minimum", out var minimum).Should().BeTrue(step.GetRawText());
         minimum.GetDecimal().Should().Be(GameSession.StartStepNumber);

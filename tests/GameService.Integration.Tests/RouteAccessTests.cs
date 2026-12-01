@@ -13,12 +13,12 @@ namespace TurnBasedGame.GameService.Integration.Tests;
 [TestFixture]
 public sealed class RouteAccessTests : GameWebAppTestBase
 {
-    // The API document is anonymous too where a deployment publishes it — as the test host does.
     [Test]
-    public void TheRoutesAnyoneMayCall_ShouldBeTheProbesAlone_AndThePublishedDocument()
+    public void TheRoutesAnyoneMayCall_ShouldBeTheProbesAndTheApiDocument()
     {
         var open = RouteAccess.Of(Factory.Services).Where(route => route.Anonymous).Select(route => route.Route);
 
+        // The test host publishes the API document, as a deployment that turns it on does.
         open.Should().BeEquivalentTo("GET /health", "GET /ready", "GET /version", "GET /openapi/{documentName}.json");
     }
 
