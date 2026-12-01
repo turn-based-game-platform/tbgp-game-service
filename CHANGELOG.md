@@ -43,7 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   command of the migrations.
 - Bumped `Platform.Shared.*` to **1.34.0** (breaking): an endpoint's answer typed (`ToResponse`), the API document naming
   every answer and published by setting, a number strictly a number, a registry read by page down to 100 000 rows, the
-  cache's eviction always in the pipeline. A test reads the document whole (`ApiDocumentChecks`).
+  cache's eviction always in the pipeline. A test reads the document whole (`ApiDocumentChecks`). The commit `/version`
+  reports is read by the SDK's own Source Link: the repository's step that asked git for it is gone, and a test holds the
+  stamp.
 
 ## [0.7.1] - 2026-11-29
 

@@ -27,19 +27,25 @@ public sealed class ApiDocumentTests : GameWebAppTestBase
         ["POST /admin/sessions/{id}/rollback"] = [404, 409, 422],
     };
 
-    [Test]
-    public async Task EveryRoute_ShouldNameItsSuccessAndEachRefusalAsThePlatformsProblem()
+    private JsonElement _document;
+
+    [OneTimeSetUp]
+    public async Task ReadTheDocument()
     {
         using var client = Anonymous();
-
-        ApiDocumentChecks.ProblemsOf(await ApiDocumentChecks.ReadAsync(client)).ShouldBeNone();
+        _document = await ApiDocumentChecks.ReadAsync(client);
     }
 
     [Test]
-    public async Task EveryRoute_ShouldDeclareTheRefusalsOfItsDomain()
+    public void TheDocument_ShouldNameEveryAnswer()
     {
-        using var client = Anonymous();
-        var paths = (await ApiDocumentChecks.ReadAsync(client)).GetProperty("paths");
+        ApiDocumentChecks.ProblemsOf(_document).ShouldBeNone();
+    }
+
+    [Test]
+    public void EveryRoute_ShouldDeclareTheRefusalsOfItsDomain()
+    {
+        var paths = _document.GetProperty("paths");
 
         DomainRefusals
             .SelectMany(route => route.Value
@@ -49,12 +55,9 @@ public sealed class ApiDocumentTests : GameWebAppTestBase
     }
 
     [Test]
-    public async Task ARollbacksTargetStep_ShouldCarryTheEarliestStepInTheDocument()
+    public void ARollbacksTargetStep_ShouldCarryTheEarliestStepInTheDocument()
     {
-        using var client = Anonymous();
-        var schemas = (await ApiDocumentChecks.ReadAsync(client)).GetProperty("components").GetProperty("schemas");
-
-        var step = schemas.GetProperty("RollbackRequest").GetProperty("properties").GetProperty("targetStepNumber");
+        var step = _document.GetProperty("components").GetProperty("schemas").GetProperty("RollbackRequest").GetProperty("properties").GetProperty("targetStepNumber");
 
         step.TryGetProperty("minimum", out var minimum).Should().BeTrue(step.GetRawText());
         minimum.GetDecimal().Should().Be(GameSession.StartStepNumber);
