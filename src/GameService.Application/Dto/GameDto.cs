@@ -25,6 +25,8 @@ public sealed record GameSessionDto
     public string? EndReason { get; init; }
     public DateTime CreatedAtUtc { get; init; }
     public DateTime? FinishedAtUtc { get; init; }
+
+    /// <summary>The seats in turn order — the first plays first.</summary>
     public IReadOnlyList<GameSessionPlayerDto> Participants { get; init; } = [];
 
     public static GameSessionDto FromEntity(GameSession entity) => new()
