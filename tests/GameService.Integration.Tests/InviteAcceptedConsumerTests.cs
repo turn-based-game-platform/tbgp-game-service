@@ -210,7 +210,7 @@ public sealed class InviteAcceptedConsumerTests
         (await WaitForSessionAsync(inviteId, TimeSpan.FromSeconds(10))).Should().NotBeNull();
         var second = Acceptance();
         await _harness.Bus.Publish(second);
-        (await _harness.Consumed.Any<InviteAcceptedEvent>(c => c.Context.Message.EventId == second.EventId))
+        (await _harness.Consumed.Any<InviteAcceptedEvent>(c => c.Context.Message.EventId == second.EventId && c.Exception is null))
             .Should().BeTrue("the second delivery was consumed, not dropped");
 
         TestLog.Assert("one session exists for the invite, and one game started");
