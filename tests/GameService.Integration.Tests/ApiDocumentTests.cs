@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using FluentAssertions;
 using NUnit.Framework;
@@ -43,16 +42,8 @@ public sealed class ApiDocumentTests : GameWebAppTestBase
     }
 
     [Test]
-    public void EveryRoute_ShouldDeclareTheRefusalsOfItsDomain()
-    {
-        var paths = _document.GetProperty("paths");
-
-        DomainRefusals
-            .SelectMany(route => route.Value
-                .Where(status => !Answers(paths, route.Key).Contains(status.ToString(CultureInfo.InvariantCulture)))
-                .Select(status => $"{route.Key}: no {status}"))
-            .ShouldBeNone();
-    }
+    public void EveryRoute_ShouldDeclareTheRefusalsOfItsDomain() =>
+        ApiDocumentChecks.MissingAnswers(_document, DomainRefusals).ShouldBeNone();
 
     [Test]
     public void ARollbacksTargetStep_ShouldCarryTheEarliestStepInTheDocument()
@@ -62,18 +53,5 @@ public sealed class ApiDocumentTests : GameWebAppTestBase
 
         step.TryGetProperty("minimum", out var minimum).Should().BeTrue(step.GetRawText());
         minimum.GetDecimal().Should().Be(GameSession.StartStepNumber);
-    }
-
-    // The statuses an operation answers, by its method and path as the document names them ("POST /sessions/{id}/turns").
-    private static List<string> Answers(JsonElement paths, string route)
-    {
-        var separator = route.IndexOf(' ', StringComparison.Ordinal);
-        var (method, path) = (route[..separator], route[(separator + 1)..]);
-        return paths.TryGetProperty(path, out var item)
-            ? [.. item.EnumerateObject()
-                .Where(operation => operation.Name.Equals(method, StringComparison.OrdinalIgnoreCase))
-                .SelectMany(operation => operation.Value.GetProperty("responses").EnumerateObject())
-                .Select(answer => answer.Name)]
-            : [];
     }
 }
