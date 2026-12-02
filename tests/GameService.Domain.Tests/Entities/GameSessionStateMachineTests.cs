@@ -207,6 +207,24 @@ public sealed class GameSessionStateMachineTests
             .Which.Should().Match<Error>(e => e.Code == RefusingProcessor.Code && e.Kind == kind);
     }
 
+    [Test]
+    public void SubmitSetup_ByTheLastPlayer_ShouldStartTheGame_RaisingTheStartedEventOnce_WithEachPlayersView()
+    {
+        var processor = new SettingUpStubProcessor();
+        var session = NewSession(processor);
+
+        session.SubmitSetup(processor, InviterId, EmptyJson.Object, Now).IsSuccess.Should().BeTrue();
+        session.Status.Should().Be(GameSessionStatus.Setup, "one player is still setting up");
+        session.DomainEvents.OfType<GameSessionStartedDomainEvent>().Should().BeEmpty();
+
+        session.SubmitSetup(processor, InviteeId, EmptyJson.Object, Now).IsSuccess.Should().BeTrue();
+
+        session.Status.Should().Be(GameSessionStatus.InProgress);
+        var started = session.DomainEvents.OfType<GameSessionStartedDomainEvent>().Should().ContainSingle().Subject;
+        started.Views.Select(view => view.PlayerId).Should().BeEquivalentTo([InviterId, InviteeId]);
+        started.Views.Should().OnlyContain(view => view.View.GetProperty("viewer").GetGuid() == view.PlayerId);
+    }
+
     // The aggregate answers a stranger as the handlers do: someone else's session is one it has not found.
     [Test]
     public void SubmitSetup_ByAStranger_ShouldBeTheSessionsNotFound()
@@ -504,6 +522,31 @@ public sealed class GameSessionStateMachineTests
                 ? new(winner, IsFinished: true, NewBoardState: state.BoardState, Move: null,
                     Outcome: GameOutcome.SingleWinner(winner, state.ParticipantIds.Where(p => p != winner)))
                 : new(NextOf(state, playerId), IsFinished: false, NewBoardState: state.BoardState, Move: null);
+    }
+
+    /// <summary>
+    /// Processor with a setup phase: its board lists the players who set up, and all are ready once every seat has; the
+    /// view is tagged with its viewer.
+    /// </summary>
+    private sealed class SettingUpStubProcessor : IGameProcessor
+    {
+        public string GameType => "setting-up-stub";
+        public bool RequiresSetup => true;
+        public JsonElement CreateConfig(JsonElement proposedConfig, IReadOnlyList<Guid> participantIds) => EmptyJson.Object;
+        public JsonElement GetPlayerView(GameState state, Guid targetPlayerId) =>
+            JsonSerializer.SerializeToElement(new { viewer = targetPlayerId });
+
+        public SetupResult ApplySetup(GameState state, JsonElement setup, Guid playerId)
+        {
+            var ready = state.BoardState.IsEmptyJson()
+                ? []
+                : state.BoardState.GetProperty("ready").EnumerateArray().Select(id => id.GetGuid()).ToList();
+            ready.Add(playerId);
+            return new(JsonSerializer.SerializeToElement(new { ready }), AllReady: state.ParticipantIds.All(ready.Contains));
+        }
+
+        public TurnResult ApplyTurn(GameState state, TurnAction action, Guid playerId) =>
+            new(NextOf(state, playerId), IsFinished: false, NewBoardState: state.BoardState, Move: null);
     }
 
     /// <summary>Processor that refuses every turn and every setup with one code, of the kind it is given.</summary>
