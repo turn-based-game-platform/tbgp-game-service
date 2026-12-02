@@ -14,6 +14,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   could sort either way — a reversi game reloaded so swapped its colours, Black's moves refused as White's. The seats
   are now read in turn order wherever the order counts: what the game is handed, the views, the events and the answers.
 
+### Changed
+
+- **A battleship board is read once per shot:** the opponent's ship cells were gathered anew for every shot shown in a
+  player's view, and twice for a shot; now once for each.
+
+### Dependencies
+
+- **Platform.Shared 1.36.0**, past 1.35.0: the keys the service makes sort in the order it made them, within one
+  millisecond too, so "my games" and the admin registry, read by key, keep the order the games were created in; a
+  database failure no longer writes EF Core's own lines at Error — the host's line of the failure, with its stack, is
+  the one; the HTTP client factory writes from Warning, so fetching the identity provider's signing keys no longer
+  leaves its lines at Information.
+
 ## [0.8.0] - 2026-12-02
 
 ### Changed
