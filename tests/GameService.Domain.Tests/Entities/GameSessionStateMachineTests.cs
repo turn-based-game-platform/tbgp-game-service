@@ -58,6 +58,16 @@ public sealed class GameSessionStateMachineTests
     }
 
     [Test]
+    public void CreateFromInvite_WhoseInviterIsItsInvitee_ShouldBeRefused_NotSeatOnePlayerTwice()
+    {
+        var act = () => GameSession.CreateFromInvite(_processor, Guid.CreateVersion7(), EmptyJson.Object, InviterId, InviterId, Now);
+
+        var refusal = act.Should().Throw<DomainException>().Which;
+        refusal.ErrorCode.Should().Be("Proposal.PlayerSeatedTwice");
+        refusal.Kind.Should().Be(DomainErrorKind.Validation);
+    }
+
+    [Test]
     public void Start_ShouldRaiseStartedEvent_WithEachPlayersOwnView()
     {
         var session = NewSession(new ViewingStubProcessor());

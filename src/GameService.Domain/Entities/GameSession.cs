@@ -75,6 +75,8 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     /// <paramref name="proposedConfig"/> and those seats. The game type and whether a setup phase is
     /// needed come from the processor itself, so they can never disagree with it. Games with a setup
     /// phase stay in Setup until all players submit a valid setup; others start immediately.
+    /// Throws a <see cref="DomainException"/> (<see cref="DomainErrorKind.Validation"/>) when the inviter is the invitee
+    /// (<see cref="ProposalErrors.PlayerSeatedTwice"/>) or the processor refuses the options.
     /// </summary>
     public static GameSession CreateFromInvite(
         IGameProcessor processor,
@@ -84,6 +86,13 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
         Guid inviteeId,
         DateTime createdAtUtc)
     {
+        // A player has one seat in a session: on both, they would play against themselves.
+        if (inviterId == inviteeId)
+        {
+            throw new DomainException(ProposalErrors.PlayerSeatedTwice, "A player cannot take both seats of a game.",
+                new Dictionary<string, object> { ["playerId"] = inviterId }, DomainErrorKind.Validation);
+        }
+
         var config = processor.CreateConfig(proposedConfig, [inviterId, inviteeId]);
         var session = new GameSession(
             GuidV7.NewGuid(), GameSessionOriginType.Invite, inviteId, processor.GameType, config, createdAtUtc);

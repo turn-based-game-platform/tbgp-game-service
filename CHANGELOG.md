@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The session answers a stranger as the routes do:** a setup on someone else's session is the session's
   `GameSession.NotFound` in the domain too — it was a `GameSession.NotParticipant` (a 403) there, which the handlers'
   own check kept from ever reaching a caller; that error is gone.
+- **An invite whose inviter is its invitee is refused, not retried:** its session seated one player twice, which the
+  database refused at the save, so the message went down the retry ladder into the error queue. The domain refuses it
+  (`Proposal.PlayerSeatedTwice`), logged and consumed as any refused proposal.
 
 ### Dependencies
 
