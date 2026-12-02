@@ -1,6 +1,8 @@
+using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using System.Text.Json;
 using MediatR;
+using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Platform.Shared.Kernel.Paging;
 using Platform.Shared.Security;
@@ -21,47 +23,69 @@ namespace TurnBasedGame.GameService.Api.Endpoints;
 
 public static class GameEndpoints
 {
+    // What a command on a session may be refused with beside the platform's own answers: a session that is not there (or
+    // not the caller's), a state that cannot take the command or a concurrent change of the session, and what the
+    // domain's or the game's rules refuse.
+    private static readonly int[] CommandRefusals =
+        [StatusCodes.Status404NotFound, StatusCodes.Status409Conflict, StatusCodes.Status422UnprocessableEntity];
+
     public static IEndpointRouteBuilder MapGameEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/sessions").WithTags("Game");
 
         group.MapGet("/mine", GetMySessions).RequireAuthorization();
-        group.MapGet("/{id:guid}", GetSession).RequireAuthorization();
-        group.MapPost("/{id:guid}/setup", SubmitSetup).RequireAuthorization();
-        group.MapPost("/{id:guid}/turns", MakeTurn).RequireAuthorization();
+        group.MapGet("/{id:guid}", GetSession).RequireAuthorization().ProducesProblem(StatusCodes.Status404NotFound);
+        group.MapPost("/{id:guid}/setup", SubmitSetup).RequireAuthorization().ProducesProblems(CommandRefusals);
+        group.MapPost("/{id:guid}/turns", MakeTurn).RequireAuthorization().ProducesProblems(CommandRefusals);
 
         app.MapGet("/admin/sessions", GetAdminSessions).RequireAuthorization(PlatformPolicies.Admin);
-        app.MapGet("/admin/sessions/{id:guid}/history", GetSessionHistory).RequireAuthorization(PlatformPolicies.Admin);
-        app.MapPost("/admin/sessions/{id:guid}/force-finish", ForceFinish).RequireAuthorization(PlatformPolicies.Admin);
-        app.MapPost("/admin/sessions/{id:guid}/rollback", Rollback).RequireAuthorization(PlatformPolicies.Admin);
+        app.MapGet("/admin/sessions/{id:guid}/history", GetSessionHistory).RequireAuthorization(PlatformPolicies.Admin)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+        app.MapPost("/admin/sessions/{id:guid}/force-finish", ForceFinish).RequireAuthorization(PlatformPolicies.Admin)
+            .ProducesProblems(CommandRefusals);
+        app.MapPost("/admin/sessions/{id:guid}/rollback", Rollback).RequireAuthorization(PlatformPolicies.Admin)
+            .ProducesProblems(CommandRefusals);
 
         return app;
     }
 
+    private static RouteHandlerBuilder ProducesProblems(this RouteHandlerBuilder route, int[] statuses)
+    {
+        foreach (var status in statuses)
+        {
+            route.ProducesProblem(status);
+        }
+
+        return route;
+    }
+
     // A player's games: a cursor feed, newest first, each game in the caller's own view.
-    private static async Task<IResult> GetMySessions(
+    private static async Task<Ok<CursorPage<GameSessionDto>>> GetMySessions(
         IMediator mediator, IUserContext userContext, CancellationToken ct,
         [FromQuery] int limit = ListLimits.DefaultLimit, [FromQuery] string? before = null, [FromQuery] string? after = null,
         [FromQuery] string? sort = null, [FromQuery] EnumName<GameSessionStatus>? status = null, [FromQuery] string? gameType = null)
     {
         var page = new CursorPageRequest(limit, before, after, sort);
-        return Results.Ok(await mediator.Send(new GetMySessionsQuery(userContext.RequireUserId(), page, status?.Value, gameType), ct));
+        return TypedResults.Ok(await mediator.Send(new GetMySessionsQuery(userContext.RequireUserId(), page, status?.Value, gameType), ct));
     }
 
-    private static async Task<IResult> GetSession(Guid id, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
+    private static async Task<Results<Ok<GameSessionDto>, ProblemHttpResult>> GetSession(
+        Guid id, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
         var result = await mediator.Send(new GetSessionQuery(id, userContext.RequireUserId()), ct);
-        return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem(http);
+        return result.ToResponse(http);
     }
 
-    private static async Task<IResult> SubmitSetup(Guid id, SubmitSetupRequest request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
+    private static async Task<Results<NoContent, ProblemHttpResult>> SubmitSetup(
+        Guid id, SubmitSetupRequest request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
         // A missing setup reaches the processor as Undefined, which rejects it with its own typed error (422).
         var result = await mediator.Send(new SubmitSetupCommand(id, userContext.RequireUserId(), request.Setup ?? default), ct);
-        return result.ToProblem(http);
+        return result.ToResponse(http);
     }
 
-    private static async Task<IResult> MakeTurn(Guid id, MakeTurnRequest request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
+    private static async Task<Results<NoContent, ProblemHttpResult>> MakeTurn(
+        Guid id, MakeTurnRequest request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
         var userId = userContext.RequireUserId();
 
@@ -75,42 +99,43 @@ public static class GameEndpoints
         };
 
         var result = await mediator.Send(new MakeTurnCommand(id, userId, action), ct);
-        return result.ToProblem(http);
+        return result.ToResponse(http);
     }
 
     // The admin registry: every session, newest first unless another order is named.
-    private static async Task<IResult> GetAdminSessions(
+    private static async Task<Ok<PageResult<GameSessionDto>>> GetAdminSessions(
         IMediator mediator, CancellationToken ct,
         [FromQuery] EnumName<GameSessionStatus>? status = null, [FromQuery] string? gameType = null, [FromQuery] string? sort = null,
         [FromQuery] int page = 1, [FromQuery] int pageSize = ListLimits.DefaultPageSize)
     {
         var result = await mediator.Send(new GetAdminSessionsQuery(new OffsetPageRequest(page, pageSize, sort), status?.Value, gameType), ct);
-        return Results.Ok(PageResult<GameSessionDto>.Create(result.Items, result.TotalItems, page, pageSize));
+        return TypedResults.Ok(PageResult<GameSessionDto>.Create(result.Items, result.TotalItems, page, pageSize));
     }
 
     // A session's history: its turns as a cursor feed by step, and its status transitions (few, and bounded).
-    private static async Task<IResult> GetSessionHistory(
+    private static async Task<Results<Ok<SessionHistoryDto>, ProblemHttpResult>> GetSessionHistory(
         Guid id, IMediator mediator, HttpContext http, CancellationToken ct,
         [FromQuery] int limit = ListLimits.DefaultLimit, [FromQuery] string? before = null, [FromQuery] string? after = null,
         [FromQuery] string? sort = null)
     {
         var result = await mediator.Send(new GetSessionHistoryQuery(id, new CursorPageRequest(limit, before, after, sort)), ct);
-        return result.IsSuccess ? Results.Ok(result.Value) : result.ToProblem(http);
+        return result.ToResponse(http);
     }
 
-    private static async Task<IResult> ForceFinish(
+    private static async Task<Results<NoContent, ProblemHttpResult>> ForceFinish(
         Guid id, ForceFinishRequest? request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
         // No body ends the game without a result (aborted); a body carries the admin's verdict.
         var cmd = new ForceFinishCommand(id, userContext.RequireUserId(), request?.EndKind ?? GameEndKind.Aborted, request?.WinnerId);
         var result = await mediator.Send(cmd, ct);
-        return result.ToProblem(http);
+        return result.ToResponse(http);
     }
 
-    private static async Task<IResult> Rollback(Guid id, RollbackRequest request, IMediator mediator, HttpContext http, CancellationToken ct)
+    private static async Task<Results<NoContent, ProblemHttpResult>> Rollback(
+        Guid id, RollbackRequest request, IMediator mediator, HttpContext http, CancellationToken ct)
     {
         var result = await mediator.Send(new RollbackCommand(id, request.TargetStepNumber), ct);
-        return result.ToProblem(http);
+        return result.ToResponse(http);
     }
 }
 
@@ -127,7 +152,12 @@ public enum TurnActionKind
 
 /// <summary>A setup submission: <c>Setup</c> is the game's setup contract (e.g. the Battleship fleet) as a JSON object.</summary>
 public sealed record SubmitSetupRequest(JsonElement? Setup);
-public sealed record RollbackRequest(int TargetStepNumber);
+
+/// <summary>
+/// A rollback: the step whose position the game returns to — <see cref="GameSession.StartStepNumber"/> is the position
+/// play began from. The bound is the document's, for a client; the validator holds it.
+/// </summary>
+public sealed record RollbackRequest([property: Range(GameSession.StartStepNumber, int.MaxValue)] int TargetStepNumber);
 
 /// <summary>
 /// An admin's verdict on a game they end: <c>EndKind</c> Aborted (no result — also what an empty body means),

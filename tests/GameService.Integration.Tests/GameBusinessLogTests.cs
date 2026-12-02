@@ -75,7 +75,7 @@ public sealed class GameBusinessLogTests : GameWebAppTestBase
         using var admin = AsAdmin(Guid.CreateVersion7());
         var response = await admin.PostAsJsonAsync($"/admin/sessions/{session.Id}/force-finish", new { endKind = nameof(GameEndKind.Draw) });
 
-        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync());
         Lines(nameof(GameLog.GameForceFinished), session.Id).Should().ContainSingle()
             .Which.StructuredState.Should().Contain(new KeyValuePair<string, string?>("EndKind", nameof(GameEndKind.Draw)));
         Lines(nameof(GameLog.GameEnded), session.Id).Should().BeEmpty();
@@ -93,7 +93,7 @@ public sealed class GameBusinessLogTests : GameWebAppTestBase
         using var admin = AsAdmin(Guid.CreateVersion7());
         var response = await admin.PostAsJsonAsync($"/admin/sessions/{session.Id}/rollback", new { targetStepNumber = 1 });
 
-        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync());
         Lines(nameof(GameLog.GameRolledBack), session.Id).Should().ContainSingle()
             .Which.StructuredState.Should().Contain(new KeyValuePair<string, string?>("StepNumber", "1"));
     }
@@ -107,7 +107,7 @@ public sealed class GameBusinessLogTests : GameWebAppTestBase
         using var client = AsPlayer(bob); // it is the other player's turn
         var response = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns", new { action = "Finish" });
 
-        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await response.ShouldBeProblemAsync(HttpStatusCode.Conflict, "GameSession.NotYourTurn");
         Lines(nameof(GameLog.GameEnded), session.Id).Should().BeEmpty();
     }
 

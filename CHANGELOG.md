@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A command that succeeds answers 204, not 200 with no body:** a setup, a turn, a force-finish and a rollback; a read
+  answers 200 with its body, as before.
+- **The API document names every answer:** each route's success by its type and each refusal as the platform's problem —
+  the route's own (404, 409, 422) and the platform's (400, 401, 403, 413, 415, 429, 503); a rollback's `targetStepNumber`
+  carries its lowest step. It is published, with the page that reads it, where the deployment sets
+  `Diagnostics:ApiDocument` — it was in Development alone; an exception's stack reaches its error answer only where
+  `Diagnostics:StackTraces` is set.
+- **The environment file and the Seq sink are what the deployment says, in any environment:** the environment file is
+  read when it exists (it was required in Production) — a deployment without it stops at the first key it misses,
+  naming it; the logs go to Seq when the environment names the sink, its address then an absolute http or https one (it
+  was required in Production).
+- **A number sent in quotes is refused:** a body's number given as a string (a rollback's `"targetStepNumber": "1"`) is a
+  400 `Request.InvalidJson` under its field; it was read as the number.
+- **The admin registry is read by page down to 100 000 rows:** a deeper page (`page × pageSize`) is a 400
+  `Validation.PageTooDeep` under `page`.
+
 ### Fixed
 
 - **The session answers a stranger as the routes do:** a setup on someone else's session is the session's
@@ -20,6 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bumped `Platform.Shared.*` to **1.33.1**: the request log writes only the levels `Logging:LogLevel` lets through — at
   the default of Information a probe that answers is no longer written — and a start on an empty database logs no failed
   command of the migrations.
+- Bumped `Platform.Shared.*` to **1.34.0** (breaking): an endpoint's answer typed (`ToResponse`), the API document naming
+  every answer and published by setting, a number strictly a number, a registry read by page down to 100 000 rows, the
+  cache's eviction always in the pipeline. A test reads the document whole (`ApiDocumentChecks`).
 
 ## [0.7.1] - 2026-11-29
 

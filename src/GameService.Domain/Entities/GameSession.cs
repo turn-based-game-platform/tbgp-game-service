@@ -18,6 +18,9 @@ namespace TurnBasedGame.GameService.Domain.Entities;
 /// </summary>
 public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditable
 {
+    /// <summary>The step a game stands at before its first turn — the earliest a rollback reaches.</summary>
+    public const int StartStepNumber = 0;
+
     private readonly List<GameSessionPlayer> _participants = [];
     private readonly List<TurnHistory> _turnHistory = [];
     private readonly List<SessionStateHistory> _stateHistory = [];
@@ -27,7 +30,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     public string GameType { get; private set; } = null!;
     public GameSessionStatus Status { get; private set; } = GameSessionStatus.Setup;
     public Guid? CurrentTurnParticipantId { get; private set; }
-    public int CurrentStepNumber { get; private set; }
+    public int CurrentStepNumber { get; private set; } = StartStepNumber;
     public JsonElement BoardState { get; private set; } = EmptyJson.Object;
     public JsonElement ConfigJson { get; private set; } = EmptyJson.Object;
 
@@ -252,7 +255,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     /// </summary>
     public Result RollbackTo(IGameProcessor processor, int targetStepNumber, DateTime nowUtc)
     {
-        if (targetStepNumber < 0 || targetStepNumber >= CurrentStepNumber)
+        if (targetStepNumber < StartStepNumber || targetStepNumber >= CurrentStepNumber)
         {
             return DomainErrors.GameSession.InvalidTargetStep(Id, targetStepNumber);
         }
@@ -262,7 +265,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
             .OrderBy(t => t.OccurredAtUtc)
             .LastOrDefault();
 
-        if (targetStepNumber > 0 && target is null)
+        if (targetStepNumber > StartStepNumber && target is null)
         {
             // The journal is the only record of a past board; rolling back without it would corrupt the game.
             throw new InvalidOperationException(
