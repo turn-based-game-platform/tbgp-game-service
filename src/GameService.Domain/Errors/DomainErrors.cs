@@ -16,10 +16,6 @@ public static class DomainErrors
             new(NotFoundCode, $"Game session '{sessionId}' was not found.",
                 new Dictionary<string, object> { ["sessionId"] = sessionId }, DomainErrorKind.NotFound);
 
-        public static Error NotParticipant(Guid sessionId, Guid playerId) =>
-            new("GameSession.NotParticipant", $"Player '{playerId}' is not a participant of session '{sessionId}'.",
-                new Dictionary<string, object> { ["sessionId"] = sessionId, ["playerId"] = playerId }, DomainErrorKind.Forbidden);
-
         public static Error NotYourTurn(Guid sessionId, Guid playerId) =>
             new("GameSession.NotYourTurn", $"It is not player '{playerId}'s turn in session '{sessionId}'.",
                 new Dictionary<string, object> { ["sessionId"] = sessionId, ["playerId"] = playerId }, DomainErrorKind.Conflict);

@@ -10,9 +10,7 @@ namespace TurnBasedGame.GameService.Infrastructure.Repositories;
 public sealed class GameSessionRepository(GameDbContext context) : IGameSessionRepository
 {
     public async Task<GameSession?> GetByIdAsync(Guid id, CancellationToken ct = default)
-        => await context.GameSessions
-            .Include(s => s.Participants)
-            .FirstOrDefaultAsync(s => s.Id == id, ct);
+        => await GameSessionQueries.WithSeats(context, id).FirstOrDefaultAsync(ct);
 
     public async Task<GameSession?> GetByIdWithJournalAsync(Guid id, CancellationToken ct = default)
     {
@@ -43,7 +41,7 @@ public sealed class GameSessionRepository(GameDbContext context) : IGameSessionR
         => GameListQueries.AdminRegistry(context, status, gameType).ToOffsetPageAsync(GameListQueries.AdminSessions, page, ct);
 
     public async Task<bool> ExistsForOriginAsync(GameSessionOriginType originType, Guid originId, CancellationToken ct = default)
-        => await context.GameSessions.AnyAsync(s => s.OriginType == originType && s.OriginId == originId, ct);
+        => await GameSessionQueries.OfOrigin(context, originType, originId).AnyAsync(ct);
 
     public async Task AddAsync(GameSession session, CancellationToken ct = default)
         => await context.GameSessions.AddAsync(session, ct);
@@ -55,10 +53,5 @@ public sealed class TurnHistoryRepository(GameDbContext context) : ITurnHistoryR
         => GameListQueries.TurnFeed(context, sessionId).ToCursorPageAsync(GameListQueries.Turns, page, ct);
 
     public async Task<List<SessionStateHistory>> GetStateHistoryBySessionIdAsync(Guid sessionId, CancellationToken ct = default)
-        => await context.SessionStateHistory
-            .AsNoTracking()
-            .Where(s => s.GameSessionId == sessionId)
-            .OrderByDescending(s => s.Id)
-            .Take(GameLists.StateHistoryLimit)
-            .ToListAsync(ct);
+        => await GameListQueries.Transitions(context, sessionId).ToListAsync(ct);
 }

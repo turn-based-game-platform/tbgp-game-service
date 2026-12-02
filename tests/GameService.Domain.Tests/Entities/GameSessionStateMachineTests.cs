@@ -58,6 +58,16 @@ public sealed class GameSessionStateMachineTests
     }
 
     [Test]
+    public void CreateFromInvite_WhoseInviterIsItsInvitee_ShouldBeRefused_NotSeatOnePlayerTwice()
+    {
+        var act = () => GameSession.CreateFromInvite(_processor, Guid.CreateVersion7(), EmptyJson.Object, InviterId, InviterId, Now);
+
+        var refusal = act.Should().Throw<DomainException>().Which;
+        refusal.ErrorCode.Should().Be("Proposal.PlayerSeatedTwice");
+        refusal.Kind.Should().Be(DomainErrorKind.Validation);
+    }
+
+    [Test]
     public void Start_ShouldRaiseStartedEvent_WithEachPlayersOwnView()
     {
         var session = NewSession(new ViewingStubProcessor());
@@ -195,6 +205,19 @@ public sealed class GameSessionStateMachineTests
 
         result.Errors.Should().ContainSingle()
             .Which.Should().Match<Error>(e => e.Code == RefusingProcessor.Code && e.Kind == kind);
+    }
+
+    // The aggregate answers a stranger as the handlers do: someone else's session is one it has not found.
+    [Test]
+    public void SubmitSetup_ByAStranger_ShouldBeTheSessionsNotFound()
+    {
+        var processor = new RefusingProcessor(DomainErrorKind.Validation, requiresSetup: true);
+        var session = NewSession(processor);
+
+        var result = session.SubmitSetup(processor, Guid.CreateVersion7(), EmptyJson.Object, Now);
+
+        result.Errors.Should().ContainSingle().Which.Should().Match<Error>(e =>
+            e.Code == TurnBasedGame.GameService.Domain.Errors.DomainErrors.GameSession.NotFoundCode && e.Kind == DomainErrorKind.NotFound);
     }
 
     [Test]

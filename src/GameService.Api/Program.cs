@@ -47,7 +47,7 @@ try
     builder.Services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(MakeTurnCommand).Assembly));
     builder.Services.AddValidatorsFromAssembly(typeof(MakeTurnCommand).Assembly);
     // The platform pipeline: Logging → Validation (the validators above) → CacheInvalidation → SaveChanges.
-    builder.Services.AddPlatformBehaviors(withCacheInvalidation: true);
+    builder.Services.AddPlatformBehaviors();
 
     builder.Services.AddPlatformWeb();
 
@@ -59,10 +59,8 @@ try
     // bodyless error status answer with the platform problem body.
     app.UsePlatformWeb();
 
-    if (app.Environment.IsDevelopment())
-    {
-        app.UsePlatformSwagger();
-    }
+    // The API document and the page that reads it, where the deployment publishes them (Diagnostics:ApiDocument).
+    app.MapPlatformOpenApi();
 
     app.UseAuthentication();
     app.UseAuthorization();

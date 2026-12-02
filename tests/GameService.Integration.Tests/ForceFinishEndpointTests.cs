@@ -25,7 +25,7 @@ public sealed class ForceFinishEndpointTests : GameWebAppTestBase
         var response = await AsAdmin(Guid.CreateVersion7()).PostAsync($"/admin/sessions/{sessionId}/force-finish", null);
 
         TestLog.Assert("finished, aborted, nobody won");
-        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
         var game = await ReadAsync(sessionId, inviter);
         game.GetProperty("status").GetString().Should().Be("Finished");
         game.GetProperty("endKind").GetString().Should().Be("Aborted");
@@ -43,7 +43,7 @@ public sealed class ForceFinishEndpointTests : GameWebAppTestBase
             $"/admin/sessions/{sessionId}/force-finish", new { endKind = "Decided", winnerId = invitee });
 
         TestLog.Assert("decided by the admin: the invitee won, the inviter lost");
-        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync());
         var game = await ReadAsync(sessionId, inviter);
         game.GetProperty("endKind").GetString().Should().Be("Decided");
         game.GetProperty("endReason").GetString().Should().Be("AdminAward");
@@ -61,7 +61,7 @@ public sealed class ForceFinishEndpointTests : GameWebAppTestBase
             $"/admin/sessions/{sessionId}/force-finish", new { endKind = "Draw" });
 
         TestLog.Assert("a draw by the admin: both players drew");
-        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent, await response.Content.ReadAsStringAsync());
         var game = await ReadAsync(sessionId, inviter);
         game.GetProperty("endKind").GetString().Should().Be("Draw");
         game.GetProperty("endReason").GetString().Should().Be("AdminDraw");
@@ -78,8 +78,8 @@ public sealed class ForceFinishEndpointTests : GameWebAppTestBase
         var response = await AsAdmin(Guid.CreateVersion7()).PostAsJsonAsync(
             $"/admin/sessions/{sessionId}/force-finish", new { endKind, winnerId = withWinner ? inviter : (Guid?)null });
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var error = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").EnumerateArray().Single();
+        var problem = await response.ShouldBeProblemAsync(HttpStatusCode.BadRequest, "General.Validation");
+        var error = problem.GetProperty("errors").EnumerateArray().Single();
         error.GetProperty("field").GetString().Should().Be("winnerId");
         error.GetProperty("code").GetString().Should().Be(code);
     }
@@ -92,9 +92,10 @@ public sealed class ForceFinishEndpointTests : GameWebAppTestBase
         var response = await AsAdmin(Guid.CreateVersion7()).PostAsJsonAsync(
             $"/admin/sessions/{sessionId}/force-finish", new { endKind = "Bogus" });
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var error = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").EnumerateArray().Single();
+        var problem = await response.ShouldBeProblemAsync(HttpStatusCode.BadRequest, "General.BadRequest");
+        var error = problem.GetProperty("errors").EnumerateArray().Single();
         error.GetProperty("field").GetString().Should().Be("endKind");
+        error.GetProperty("code").GetString().Should().Be("Request.InvalidJson");
     }
 
     [Test]

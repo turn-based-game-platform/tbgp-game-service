@@ -245,6 +245,31 @@ public sealed class InviteAcceptedConsumerTests
             ProposedConfig = proposal
         };
 
+        await DeliverAndExpectARefusalAsync(acceptance, code);
+    }
+
+    [Test]
+    public async Task InviteAccepted_WhoseInviterIsItsInvitee_ShouldBeRefused_NotRetried()
+    {
+        TestLog.Arrange("an accepted invite whose inviter is its invitee");
+        var player = Guid.CreateVersion7();
+        var acceptance = new InviteAcceptedEvent
+        {
+            EventId = Guid.CreateVersion7(),
+            OccurredAtUtc = DateTime.UtcNow,
+            CorrelationId = Guid.CreateVersion7(),
+            InviteId = Guid.CreateVersion7(),
+            ConversationId = Guid.CreateVersion7(),
+            InviterId = player,
+            InviteeId = player,
+            ProposedConfig = "{}"
+        };
+
+        await DeliverAndExpectARefusalAsync(acceptance, "Proposal.PlayerSeatedTwice");
+    }
+
+    private async Task DeliverAndExpectARefusalAsync(InviteAcceptedEvent acceptance, string code)
+    {
         TestLog.Act("deliver it");
         await _harness.Bus.Publish(acceptance);
         var consumed = await WaitForConsumedAsync(acceptance.EventId, TimeSpan.FromSeconds(10));

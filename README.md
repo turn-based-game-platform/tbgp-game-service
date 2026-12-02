@@ -24,7 +24,7 @@ Turn-based game session orchestrator for the Turn-Based Game Platform. Owns the 
 - **Realtime per-player push:** the start, every turn and an admin rollback publish an event carrying each participant's own view; the Notification Service routes each view to that player.
 
 ## Settings
-`appsettings.json` holds only the service's behaviour — the log levels, the retry ladder of the bus, the token audience, the console log — and is the same everywhere. A deployment's environment comes from its environment file, `/run/secrets/environment.json`, a JSON file shaped like `appsettings.json` and read over it (required in Production); the local stack gives the same keys as environment variables. A missing or invalid value stops the start, naming the key.
+`appsettings.json` holds only the service's behaviour — the log levels, the retry ladder of the bus, the token audience, the console log — and is the same everywhere. A deployment's environment comes from its environment file, `/run/secrets/environment.json`, a JSON file shaped like `appsettings.json` and read over it when it exists, in any environment; the local stack gives the same keys as environment variables. A missing or invalid value stops the start, naming the key — a deployment without its environment file stops at the first one.
 
 | Key | What |
 |---|---|
@@ -32,8 +32,10 @@ Turn-based game session orchestrator for the Turn-Based Game Platform. Owns the 
 | `ConnectionStrings:redis` | Redis — the session cache |
 | `RabbitMQ:Host` | The broker: a host name, or an AMQP address with its credentials |
 | `Auth:Authority` | The identity provider: https, or plain http only when it is local |
-| `Serilog:WriteTo:Seq:Name`, `Serilog:WriteTo:Seq:Args:serverUrl` | The Seq sink (`Seq`) and its address — required in Production |
+| `Serilog:WriteTo:Seq:Name`, `Serilog:WriteTo:Seq:Args:serverUrl` | The Seq sink (`Seq`) and its address, an absolute http or https one — optional: without the sink the logs go to the console alone |
 | `ForwardedHeaders:KnownNetworks`, `ForwardedHeaders:KnownProxies` | The edge proxies whose `X-Forwarded-*` headers are trusted — optional, none by default |
+| `Diagnostics:ApiDocument` | `true` publishes the API document (`/openapi/v1.json`) and the page that reads it (`/swagger`), anonymous; off without the key |
+| `Diagnostics:StackTraces` | `true` puts an exception's stack into its error answer — a developer's setting; off without the key |
 
 ## Build & Run
 ```bash
@@ -49,10 +51,12 @@ dotnet run --project src/GameService.Api
 | GET | /sessions/{id} | Session details — my per-player view |
 | POST | /sessions/{id}/setup | Submit my setup (games with a setup phase): `{ "setup": { … } }` — a JSON object in the game's setup contract, nothing beside it |
 | POST | /sessions/{id}/turns | Make a turn: `{ "action": "EndTurn"\|"Finish"\|"Move", "payload"?: { … } }` — the payload is a JSON object in the game's move contract, nothing beside it; the history keeps the move as the game read it |
-| GET | /admin/sessions | The registry of every session, by page (admin) |
+| GET | /admin/sessions | The registry of every session, by page down to 100 000 rows (admin) |
 | GET | /admin/sessions/{id}/history | Turn history by cursor and status transitions (admin) |
 | POST | /admin/sessions/{id}/force-finish | Force-finish (admin), with an optional verdict `{ endKind, winnerId }` |
 | POST | /admin/sessions/{id}/rollback | Rollback to step (admin) |
 | GET | /health | Liveness |
 | GET | /ready | Readiness |
 | GET | /version | Build metadata |
+
+A read answers 200 with its body; a command (a setup, a turn, a force-finish, a rollback) answers 204. A refusal is the platform's problem (`errorCode`, `params`, `traceId`); the API document names every answer of every route.
