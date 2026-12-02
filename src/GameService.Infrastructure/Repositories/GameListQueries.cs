@@ -27,6 +27,13 @@ public static class GameListQueries
     public static IQueryable<TurnHistory> TurnFeed(GameDbContext context, Guid sessionId)
         => context.TurnHistory.AsNoTracking().Where(t => t.GameSessionId == sessionId);
 
+    /// <summary>A session's status transitions, the newest first, at most <see cref="GameLists.StateHistoryLimit"/> — by their session's index.</summary>
+    public static IQueryable<SessionStateHistory> Transitions(GameDbContext context, Guid sessionId)
+        => context.SessionStateHistory.AsNoTracking()
+            .Where(s => s.GameSessionId == sessionId)
+            .OrderByDescending(s => s.Id)
+            .Take(GameLists.StateHistoryLimit);
+
     /// <summary>
     /// A player's seats, in sessions of a status and a game when they are given — served by
     /// <see cref="Data.Configurations.GameSessionPlayerConfiguration.PlayerSessionsIndex"/>. The cursor runs on the seat: a

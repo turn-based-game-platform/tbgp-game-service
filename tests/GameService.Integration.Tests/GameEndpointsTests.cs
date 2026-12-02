@@ -6,6 +6,8 @@ using NUnit.Framework;
 using Platform.Shared.Kernel.Serialization;
 using Platform.Shared.Security;
 using Platform.Shared.Testing;
+using TurnBasedGame.GameService.Domain.Entities;
+using TurnBasedGame.GameService.Domain.Errors;
 using TurnBasedGame.GameService.Domain.Games;
 
 namespace TurnBasedGame.GameService.Integration.Tests;
@@ -40,7 +42,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         using var client = AsPlayer(Guid.CreateVersion7()); // a stranger
         var response = await client.GetAsync($"/sessions/{session.Id}");
 
-        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        await response.ShouldBeProblemAsync(HttpStatusCode.NotFound, DomainErrors.GameSession.NotFoundCode);
     }
 
     [Test]
@@ -51,7 +53,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         using var client = Anonymous();
         var response = await client.GetAsync($"/sessions/{session.Id}");
 
-        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        await response.ShouldBeProblemAsync(HttpStatusCode.Unauthorized, UserContext.UnauthenticatedErrorCode);
     }
 
     // A subject that names no account — the empty id — is no caller: every route refuses it as the platform does.
@@ -73,8 +75,8 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         using var client = AsPlayer(inviter); // inviter moves first
         var response = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns", new { action = "Bogus" });
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var error = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").EnumerateArray().Single();
+        var problem = await response.ShouldBeProblemAsync(HttpStatusCode.BadRequest, "General.BadRequest");
+        var error = problem.GetProperty("errors").EnumerateArray().Single();
         error.GetProperty("field").GetString().Should().Be("action", "the typed field names itself when it fails to bind");
         error.GetProperty("code").GetString().Should().Be("Request.InvalidJson");
     }
@@ -89,8 +91,8 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         using var client = AsPlayer(inviter);
         var response = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns", new { action = number });
 
-        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var error = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").EnumerateArray().Single();
+        var problem = await response.ShouldBeProblemAsync(HttpStatusCode.BadRequest, "General.BadRequest");
+        var error = problem.GetProperty("errors").EnumerateArray().Single();
         error.GetProperty("field").GetString().Should().Be("action");
         error.GetProperty("code").GetString().Should().Be("Request.InvalidJson");
     }
@@ -105,7 +107,23 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         using var client = AsPlayer(invitee); // it is the inviter's turn
         var response = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns", new { action = "EndTurn" });
 
-        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        await response.ShouldBeProblemAsync(HttpStatusCode.Conflict, "GameSession.NotYourTurn");
+    }
+
+    // The document carries the bound for a client's form; the validator is what holds it.
+    [Test]
+    public async Task Rollback_BeforeTheGameBegan_Returns400_OnTheTargetStepField()
+    {
+        var session = await SeedSessionAsync(Guid.CreateVersion7(), Guid.CreateVersion7());
+
+        using var client = AsAdmin(Guid.CreateVersion7());
+        var response = await client.PostAsJsonAsync(
+            $"/admin/sessions/{session.Id}/rollback", new { targetStepNumber = GameSession.StartStepNumber - 1 });
+
+        var problem = await response.ShouldBeProblemAsync(HttpStatusCode.BadRequest, "General.Validation");
+        var error = problem.GetProperty("errors").EnumerateArray().Single();
+        error.GetProperty("field").GetString().Should().Be("targetStepNumber");
+        error.GetProperty("code").GetString().Should().Be("Validation.GreaterThanOrEqual");
     }
 
     [Test]
@@ -134,7 +152,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         var move = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns",
             new { action = "Move", payload = new { row = 1, col = 1 } });
 
-        move.IsSuccessStatusCode.Should().BeTrue(await move.Content.ReadAsStringAsync());
+        move.StatusCode.Should().Be(HttpStatusCode.NoContent, await move.Content.ReadAsStringAsync());
         var body = await client.GetFromJsonAsync<JsonElement>($"/sessions/{session.Id}");
         body.GetProperty("boardState").Deserialize<TicTacToeView>(Json)!.Cells[4].Should().Be("X");
     }
@@ -176,7 +194,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         using var client = AsPlayer(a);
         var setup = await client.PostAsJsonAsync($"/sessions/{session.Id}/setup", new { setup = Fleet() });
 
-        setup.IsSuccessStatusCode.Should().BeTrue(await setup.Content.ReadAsStringAsync());
+        setup.StatusCode.Should().Be(HttpStatusCode.NoContent, await setup.Content.ReadAsStringAsync());
         var body = await client.GetFromJsonAsync<JsonElement>($"/sessions/{session.Id}");
         var view = body.GetProperty("boardState").Deserialize<BattleshipView>(Json)!;
         view.You!.Ships.Should().HaveCount(10);
@@ -217,7 +235,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         using var client = AsPlayer(Guid.CreateVersion7());
         var response = await client.GetAsync("/admin/sessions");
 
-        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        await response.ShouldBeProblemAsync(HttpStatusCode.Forbidden, "General.Forbidden");
     }
 
     [Test]
@@ -226,7 +244,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         using var client = Anonymous();
         var response = await client.GetAsync("/admin/sessions");
 
-        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        await response.ShouldBeProblemAsync(HttpStatusCode.Unauthorized, UserContext.UnauthenticatedErrorCode);
     }
 
     private sealed record SessionDto(Guid Id, string Status);

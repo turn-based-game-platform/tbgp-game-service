@@ -18,8 +18,8 @@ namespace TurnBasedGame.GameService.Infrastructure.Messaging;
 /// GameSessionStarted when the game starts — at once, or for a game with a setup phase when the last setup
 /// arrives — and it leaves through the outbox. Idempotent by the invite: one accepted invite creates one
 /// session, however often it is delivered. A proposal no game can be created from — not a JSON object, an unknown game,
-/// options the game refuses — creates none and is logged as refused (<see cref="GameLog.ProposalRefused"/>), never
-/// replaced by another game or the defaults. It lives with the bus, in the infrastructure: the application
+/// options the game refuses, one player on both seats — creates none and is logged as refused
+/// (<see cref="GameLog.ProposalRefused"/>), never replaced by another game or the defaults. It lives with the bus, in the infrastructure: the application
 /// layer knows no broker.
 /// </summary>
 public sealed class InviteAcceptedConsumer(
@@ -65,7 +65,8 @@ public sealed class InviteAcceptedConsumer(
         }
         catch (DomainException refusal)
         {
-            // The game refused its options (a size it cannot be played on, options that cannot be read, the seats).
+            // The game refused its options (a size it cannot be played on, options that cannot be read, the seats), or the
+            // inviter is the invitee — a seat the database would refuse at the save, and a retry would never change.
             GameLog.ProposalRefused(logger, msg.InviteId, refusal.ErrorCode);
             return;
         }

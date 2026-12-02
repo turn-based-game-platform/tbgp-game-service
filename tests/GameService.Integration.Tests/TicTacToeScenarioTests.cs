@@ -52,7 +52,7 @@ public sealed class TicTacToeScenarioTests
         services.AddPlatformRedisCache(configuration);
         services.AddScoped<ICurrentUserProvider, TestCurrentUserProvider>();
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(MakeTurnCommand).Assembly));
-        services.AddPlatformBehaviors(withCacheInvalidation: true);
+        services.AddPlatformBehaviors();
 
         _provider = services.BuildServiceProvider();
         _json = _provider.GetRequiredService<JsonSerializerOptions>();

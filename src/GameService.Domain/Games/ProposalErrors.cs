@@ -11,4 +11,7 @@ public static class ProposalErrors
 
     /// <summary>No game of the proposed <c>gameType</c> is registered.</summary>
     public const string UnknownGame = "Proposal.UnknownGame";
+
+    /// <summary>The inviter is the invitee: one player cannot take both seats of a game.</summary>
+    public const string PlayerSeatedTwice = "Proposal.PlayerSeatedTwice";
 }
