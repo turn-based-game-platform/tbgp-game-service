@@ -224,12 +224,12 @@ public sealed class InviteAcceptedConsumerTests
             .Should().ContainSingle();
     }
 
-    [TestCase("not json", "Proposal.Malformed")]
-    [TestCase("""["tictactoe"]""", "Proposal.Malformed")]
-    [TestCase("""{"gameType":7}""", "Proposal.Malformed")]
-    [TestCase("""{"gameType":"chess"}""", "Proposal.UnknownGame")]
-    [TestCase("""{"gameType":"battleship","boardSize":50}""", "Battleship.InvalidConfig")]
-    [TestCase("""{"gameType":"reversi","boardSize":"large"}""", "Reversi.InvalidConfig")]
+    [TestCase("not json", ProposalErrors.Malformed)]
+    [TestCase("""["tictactoe"]""", ProposalErrors.Malformed)]
+    [TestCase("""{"gameType":7}""", ProposalErrors.Malformed)]
+    [TestCase("""{"gameType":"chess"}""", ProposalErrors.UnknownGame)]
+    [TestCase("""{"gameType":"battleship","boardSize":50}""", BattleshipErrors.InvalidConfig)]
+    [TestCase("""{"gameType":"reversi","boardSize":"large"}""", ReversiErrors.InvalidConfig)]
     public async Task InviteAccepted_WithAProposalNoGameTakes_ShouldBeRefused_NotSubstituted(string proposal, string code)
     {
         TestLog.Arrange("an accepted invite whose proposal no game can be created from");
@@ -265,7 +265,7 @@ public sealed class InviteAcceptedConsumerTests
             ProposedConfig = "{}"
         };
 
-        await DeliverAndExpectARefusalAsync(acceptance, "Proposal.PlayerSeatedTwice");
+        await DeliverAndExpectARefusalAsync(acceptance, ProposalErrors.PlayerSeatedTwice);
     }
 
     private async Task DeliverAndExpectARefusalAsync(InviteAcceptedEvent acceptance, string code)

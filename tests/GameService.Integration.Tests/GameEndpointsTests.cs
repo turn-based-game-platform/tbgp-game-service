@@ -107,7 +107,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         using var client = AsPlayer(invitee); // it is the inviter's turn
         var response = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns", new { action = "EndTurn" });
 
-        await response.ShouldBeProblemAsync(HttpStatusCode.Conflict, "GameSession.NotYourTurn");
+        await response.ShouldBeProblemAsync(HttpStatusCode.Conflict, DomainErrors.GameSession.NotYourTurnCode);
     }
 
     // The document carries the bound for a client's form; the validator is what holds it.
@@ -167,7 +167,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         var response = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns",
             new { action = "Move", payload = new { row = 9, col = 9 } });
 
-        await response.ShouldBeProblemAsync(HttpStatusCode.UnprocessableEntity, "TicTacToe.OutOfBounds");
+        await response.ShouldBeProblemAsync(HttpStatusCode.UnprocessableEntity, TicTacToeErrors.OutOfBounds);
     }
 
     [Test]
@@ -180,7 +180,7 @@ public sealed class GameEndpointsTests : GameWebAppTestBase
         var response = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns",
             new { action = "Move", payload = new { row = 1, col = 1, note = "kept" } });
 
-        await response.ShouldBeProblemAsync(HttpStatusCode.UnprocessableEntity, "TicTacToe.InvalidMove");
+        await response.ShouldBeProblemAsync(HttpStatusCode.UnprocessableEntity, TicTacToeErrors.InvalidMove);
         var body = await client.GetFromJsonAsync<JsonElement>($"/sessions/{session.Id}");
         body.GetProperty("boardState").Deserialize<TicTacToeView>(Json)!.Cells.Should().OnlyContain(c => c == null);
     }

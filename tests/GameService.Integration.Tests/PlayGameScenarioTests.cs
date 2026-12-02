@@ -15,6 +15,7 @@ using TurnBasedGame.GameService.Application.Commands.MakeTurn;
 using TurnBasedGame.GameService.Application.Commands.Rollback;
 using TurnBasedGame.GameService.Application.Queries.GetSession;
 using TurnBasedGame.GameService.Domain.Entities;
+using TurnBasedGame.GameService.Domain.Errors;
 using TurnBasedGame.GameService.Domain.Games;
 using TurnBasedGame.GameService.Domain.Repositories;
 using TurnBasedGame.GameService.Infrastructure;
@@ -134,7 +135,7 @@ public sealed class PlayGameScenarioTests
         var result = await mediator.Send(new MakeTurnCommand(session.Id, inviteeId, TurnAction.EndTurn));
 
         result.IsSuccess.Should().BeFalse();
-        result.Errors[0].Code.Should().Be("GameSession.NotYourTurn");
+        result.Errors[0].Code.Should().Be(DomainErrors.GameSession.NotYourTurnCode);
     }
 
     [Test]

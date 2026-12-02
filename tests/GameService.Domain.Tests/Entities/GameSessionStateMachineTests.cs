@@ -4,6 +4,7 @@ using NUnit.Framework;
 using Platform.Shared.Kernel.Primitives;
 using Platform.Shared.Kernel.Serialization;
 using TurnBasedGame.GameService.Domain.Entities;
+using TurnBasedGame.GameService.Domain.Errors;
 using TurnBasedGame.GameService.Domain.Events;
 using TurnBasedGame.GameService.Domain.Games;
 
@@ -63,7 +64,7 @@ public sealed class GameSessionStateMachineTests
         var act = () => GameSession.CreateFromInvite(_processor, Guid.CreateVersion7(), EmptyJson.Object, InviterId, InviterId, Now);
 
         var refusal = act.Should().Throw<DomainException>().Which;
-        refusal.ErrorCode.Should().Be("Proposal.PlayerSeatedTwice");
+        refusal.ErrorCode.Should().Be(ProposalErrors.PlayerSeatedTwice);
         refusal.Kind.Should().Be(DomainErrorKind.Validation);
     }
 
@@ -175,7 +176,7 @@ public sealed class GameSessionStateMachineTests
         var result = session.MakeTurn(_processor, InviterId, move, Now);
 
         result.IsSuccess.Should().BeFalse("the stub game has no moves, only EndTurn and Finish");
-        result.Errors[0].Code.Should().Be("Stub.InvalidAction");
+        result.Errors[0].Code.Should().Be(StubErrors.InvalidAction);
         session.CurrentStepNumber.Should().Be(0);
         session.TurnHistory.Should().BeEmpty();
     }
@@ -235,7 +236,20 @@ public sealed class GameSessionStateMachineTests
         var result = session.SubmitSetup(processor, Guid.CreateVersion7(), EmptyJson.Object, Now);
 
         result.Errors.Should().ContainSingle().Which.Should().Match<Error>(e =>
-            e.Code == TurnBasedGame.GameService.Domain.Errors.DomainErrors.GameSession.NotFoundCode && e.Kind == DomainErrorKind.NotFound);
+            e.Code == DomainErrors.GameSession.NotFoundCode && e.Kind == DomainErrorKind.NotFound);
+    }
+
+    // A setup belongs to the setup phase alone: once the game is under way, a player's setup is refused, not applied.
+    [Test]
+    public void SubmitSetup_OnAGameUnderWay_ShouldBeNotInSetup()
+    {
+        var session = NewStubSession();
+
+        var result = session.SubmitSetup(_processor, InviterId, EmptyJson.Object, Now);
+
+        result.Errors.Should().ContainSingle().Which.Should().Match<Error>(e =>
+            e.Code == DomainErrors.GameSession.NotInSetupCode && e.Kind == DomainErrorKind.Conflict);
+        session.Status.Should().Be(GameSessionStatus.InProgress);
     }
 
     [Test]
@@ -246,7 +260,7 @@ public sealed class GameSessionStateMachineTests
         var result = session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn, Now);
 
         result.IsSuccess.Should().BeFalse();
-        result.Errors[0].Code.Should().Be("GameSession.NotYourTurn");
+        result.Errors[0].Code.Should().Be(DomainErrors.GameSession.NotYourTurnCode);
     }
 
     [Test]
@@ -321,7 +335,7 @@ public sealed class GameSessionStateMachineTests
             GameOutcome.SingleWinner(stranger, [InviterId, InviteeId], AdminEndReasons.Award));
 
         result.IsSuccess.Should().BeFalse();
-        result.Errors.Should().ContainSingle(e => e.Code == "GameSession.InvalidOutcome");
+        result.Errors.Should().ContainSingle(e => e.Code == DomainErrors.GameSession.InvalidOutcomeCode);
         session.Status.Should().Be(GameSessionStatus.InProgress);
         session.EndKind.Should().BeNull();
     }
@@ -334,7 +348,7 @@ public sealed class GameSessionStateMachineTests
         var result = session.ForceFinish(Guid.CreateVersion7(), Now, GameOutcome.Draw([InviterId], AdminEndReasons.Draw));
 
         result.IsSuccess.Should().BeFalse();
-        result.Errors.Should().ContainSingle(e => e.Code == "GameSession.InvalidOutcome");
+        result.Errors.Should().ContainSingle(e => e.Code == DomainErrors.GameSession.InvalidOutcomeCode);
         session.Status.Should().Be(GameSessionStatus.InProgress);
     }
 
@@ -347,7 +361,7 @@ public sealed class GameSessionStateMachineTests
         var result = session.MakeTurn(_processor, InviteeId, TurnAction.EndTurn, Now);
 
         result.IsSuccess.Should().BeFalse();
-        result.Errors[0].Code.Should().Be("GameSession.NotInProgress");
+        result.Errors[0].Code.Should().Be(DomainErrors.GameSession.NotInProgressCode);
     }
 
     [Test]
@@ -474,7 +488,7 @@ public sealed class GameSessionStateMachineTests
         var result = session.RollbackTo(_processor, 5, Now);
 
         result.IsSuccess.Should().BeFalse();
-        result.Errors[0].Code.Should().Be("GameSession.InvalidTargetStep");
+        result.Errors[0].Code.Should().Be(DomainErrors.GameSession.InvalidTargetStepCode);
     }
 
     /// <summary>Processor that never finishes and returns a per-player view tagged with the target id.</summary>
