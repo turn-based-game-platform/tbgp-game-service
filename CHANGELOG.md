@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-02
+
 ### Changed
 
 - **A command that succeeds answers 204, not 200 with no body:** a setup, a turn, a force-finish and a rollback; a read
