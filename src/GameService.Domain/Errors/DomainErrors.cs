@@ -33,10 +33,6 @@ public static class DomainErrors
             new(NotInSetupCode, $"Game session '{sessionId}' is not in the setup phase.",
                 new Dictionary<string, object> { ["sessionId"] = sessionId }, DomainErrorKind.Conflict);
 
-        public static Error InvalidTransition(Guid sessionId, string from, string to) =>
-            new("GameSession.InvalidTransition", $"Cannot transition session '{sessionId}' from '{from}' to '{to}'.",
-                new Dictionary<string, object> { ["sessionId"] = sessionId, ["from"] = from, ["to"] = to }, DomainErrorKind.Conflict);
-
         public static Error InvalidTargetStep(Guid sessionId, int targetStepNumber) =>
             new(InvalidTargetStepCode, $"Cannot rollback session '{sessionId}' to step {targetStepNumber}.",
                 new Dictionary<string, object> { ["sessionId"] = sessionId, ["targetStepNumber"] = targetStepNumber }, DomainErrorKind.Validation);
