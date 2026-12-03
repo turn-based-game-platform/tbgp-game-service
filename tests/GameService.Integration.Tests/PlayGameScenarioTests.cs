@@ -102,7 +102,7 @@ public sealed class PlayGameScenarioTests
         // Verify persisted state.
         var dto = (await mediator.Send(new GetSessionQuery(session.Id, inviterId))).Value;
         dto.Should().NotBeNull();
-        dto!.Status.Should().Be("Finished");
+        dto!.Status.Should().Be(GameSessionStatus.Finished);
         dto.CurrentStepNumber.Should().Be(3);
         dto.FinishedAtUtc.Should().NotBeNull();
 
@@ -159,7 +159,7 @@ public sealed class PlayGameScenarioTests
         result.IsSuccess.Should().BeTrue();
 
         var dto = (await mediator.Send(new GetSessionQuery(session.Id, inviterId))).Value;
-        dto!.Status.Should().Be("Finished");
+        dto!.Status.Should().Be(GameSessionStatus.Finished);
         dto.FinishedAtUtc.Should().NotBeNull();
 
         var stateHistory = await db.SessionStateHistory.Where(s => s.GameSessionId == session.Id).ToListAsync();
@@ -198,7 +198,7 @@ public sealed class PlayGameScenarioTests
             var db = scope.ServiceProvider.GetRequiredService<GameDbContext>();
 
             var dto = (await mediator.Send(new GetSessionQuery(sessionId, inviterId))).Value;
-            dto!.Status.Should().Be("InProgress", "rollback re-opens a finished session");
+            dto!.Status.Should().Be(GameSessionStatus.InProgress, "rollback re-opens a finished session");
             dto.CurrentStepNumber.Should().Be(1);
             dto.CurrentTurnParticipantId.Should().Be(inviteeId, "after step 1 it was the invitee's turn");
             dto.EndKind.Should().BeNull("the outcome of the re-opened game is cleared");

@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **A session's answer names its values' types:** its status, origin and end, a seat's standing, and a status
+  transition's statuses and kind are the service's own enumerations in the API document, where they were strings — a
+  client's generated type lists their values; every member of a session, a seat, a turn and a transition is required, as
+  the service always writes it (a null where there is no value). The JSON is the same.
 - **A battleship board is read once per shot:** the opponent's ship cells were gathered anew for every shot shown in a
   player's view, and twice for a shot; now once for each.
 
