@@ -19,7 +19,9 @@ public sealed class RouteAccessTests : GameWebAppTestBase
         var open = RouteAccess.Of(Factory.Services).Where(route => route.Anonymous).Select(route => route.Route);
 
         // The test host publishes the API document, as a deployment that turns it on does.
-        open.Should().BeEquivalentTo("GET /health", "GET /ready", "GET /version", "GET /openapi/{documentName}.json");
+        open.Should().BeEquivalentTo(
+            "GET /health", "GET /ready", "GET /version", "GET /openapi/{documentName}.json",
+            "GET /scalar/{documentName?}", "GET /scalar/scalar.js", "GET /scalar/scalar.aspnetcore.js", "GET /scalar/favicon.svg");
     }
 
     [Test]

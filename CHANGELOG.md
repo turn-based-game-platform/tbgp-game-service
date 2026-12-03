@@ -25,6 +25,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Dependencies
 
+- **Platform.Shared 1.38.1** (1.37.0 breaking), past 1.36.0: the API document says what every route is and does — each
+  operation named (`GetMySessions`, `MakeTurn`, …) and described from the service's own comments, under the tag
+  `Sessions`; each value of a route, a query and a body described, the lists' bounds stated; every record described,
+  member by member, an enumeration with its values; each refusal naming its codes — the session's (`GameSession.NotFound`,
+  `GameSession.NotYourTurn`, …), the games' rules (`TicTacToe.CellOccupied`, `Battleship.WrongFleet`, …) and the
+  platform's concurrent change (`General.ConcurrencyConflict`); who may call each — in the platform's one form, which its
+  test holds. Its page is Scalar at `/scalar/v1`, sending nothing outward, where it was Swagger UI at `/swagger`; a
+  readiness check's status is the platform's type — what `/ready` writes is the same.
 - **Platform.Shared 1.36.0**, past 1.35.0: the keys the service makes sort in the order it made them, within one
   millisecond too, so "my games" and the admin registry, read by key, keep the order the games were created in; a
   database failure no longer writes EF Core's own lines at Error — the host's line of the failure, with its stack, is
