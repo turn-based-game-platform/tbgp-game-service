@@ -15,8 +15,8 @@ COPY src/GameService.Application/GameService.Application.csproj src/GameService.
 COPY src/GameService.Infrastructure/GameService.Infrastructure.csproj src/GameService.Infrastructure/
 COPY src/GameService.Api/GameService.Api.csproj src/GameService.Api/
 RUN --mount=type=secret,id=nuget_token,env=NUGET_TOKEN \
-    NuGetPackageSourceCredentials_github="Username=docker;Password=$NUGET_TOKEN" \
-    NuGetPackageSourceCredentials_tbgp="Username=docker;Password=$NUGET_TOKEN" \
+    NuGetPackageSourceCredentials_PlatformShared="Username=docker;Password=$NUGET_TOKEN" \
+    NuGetPackageSourceCredentials_TurnBasedGame="Username=docker;Password=$NUGET_TOKEN" \
     dotnet restore src/GameService.Api/GameService.Api.csproj
 
 COPY src/ src/
