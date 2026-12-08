@@ -85,8 +85,9 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
         opponent.Shots.Add(cell);
         var recorded = JsonSerializer.SerializeToElement(shot, jsonOptions);
 
-        var hit = opponent.ShipCells().Contains(cell);
-        if (hit && opponent.AllSunk())
+        var opponentShips = opponent.ShipCells();
+        var hit = opponentShips.Contains(cell);
+        if (hit && opponentShips.IsSubsetOf(opponent.Shots))
         {
             return new TurnResult(playerId, IsFinished: true, board.ToState(jsonOptions), Move: recorded,
                 Outcome: GameOutcome.SingleWinner(
@@ -112,14 +113,17 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
             board.Size,
             state.ParticipantIds.All(p => board.Players.ContainsKey(p.ToString())),
             me is null ? null : new BattleshipOwnBoard(me.Ships, me.Shots),
-            opponent is null
-                ? null
-                : new BattleshipOpponentBoard(
-                    opponent.Shots
-                        .Select(s => new BattleshipShotResult(s.Row, s.Col, opponent.ShipCells().Contains(s)))
-                        .ToList()));
+            opponent is null ? null : OpponentBoard(opponent));
 
         return JsonSerializer.SerializeToElement(view, jsonOptions);
+    }
+
+    // The opponent's ship cells are gathered once for all of the shots.
+    private static BattleshipOpponentBoard OpponentBoard(BsPlayer opponent)
+    {
+        var ships = opponent.ShipCells();
+        return new BattleshipOpponentBoard(
+            opponent.Shots.Select(s => new BattleshipShotResult(s.Row, s.Col, ships.Contains(s))).ToList());
     }
 
     /// <summary>
@@ -357,11 +361,5 @@ public sealed class BattleshipProcessor(JsonSerializerOptions jsonOptions) : IGa
         public List<CellCoord> Shots { get; set; } = [];
 
         public HashSet<CellCoord> ShipCells() => Ships.SelectMany(s => s).ToHashSet();
-
-        public bool AllSunk()
-        {
-            var shots = Shots.ToHashSet();
-            return ShipCells().All(shots.Contains);
-        }
     }
 }

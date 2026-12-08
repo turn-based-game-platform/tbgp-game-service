@@ -71,7 +71,7 @@ public sealed class TicTacToeProcessorTests
         // A board too small to be a game, or so large that every turn journals a huge board, is refused at creation.
         var act = () => _p.CreateConfig(J(new TicTacToeProposal(size)), [X, O]);
 
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidConfig");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(TicTacToeErrors.InvalidConfig);
     }
 
     [TestCase(3)]
@@ -84,7 +84,7 @@ public sealed class TicTacToeProcessorTests
     {
         var act = () => _p.CreateConfig(J(new TicTacToeProposal(-3)), [X, O]);
 
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidConfig");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(TicTacToeErrors.InvalidConfig);
     }
 
     [Test]
@@ -92,7 +92,7 @@ public sealed class TicTacToeProcessorTests
     {
         var act = () => _p.CreateConfig(JsonSerializer.SerializeToElement(new { boardSize = "large" }), [X, O]);
 
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidConfig");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(TicTacToeErrors.InvalidConfig);
     }
 
     [Test]
@@ -100,7 +100,7 @@ public sealed class TicTacToeProcessorTests
     {
         var act = () => _p.CreateConfig(EmptyJson.Object, [X]);
 
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.PlayerCount");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(TicTacToeErrors.PlayerCount);
     }
 
     [Test]
@@ -142,7 +142,7 @@ public sealed class TicTacToeProcessorTests
 
         var act = () => _p.ApplyTurn(state, Move(0, 0), O);
         act.Should().Throw<DomainException>()
-            .Which.Should().Match<DomainException>(e => e.ErrorCode == "TicTacToe.CellOccupied" && e.Kind == DomainErrorKind.Validation,
+            .Which.Should().Match<DomainException>(e => e.ErrorCode == TicTacToeErrors.CellOccupied && e.Kind == DomainErrorKind.Validation,
                 "a move the rules refuse is the game's 422");
     }
 
@@ -151,7 +151,7 @@ public sealed class TicTacToeProcessorTests
     {
         var act = () => _p.ApplyTurn(Fresh(), Move(3, 0), X);
 
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.OutOfBounds");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(TicTacToeErrors.OutOfBounds);
     }
 
     [Test]
@@ -159,7 +159,7 @@ public sealed class TicTacToeProcessorTests
     {
         var act = () => _p.ApplyTurn(Fresh(), TurnAction.Move(null), X);
 
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidMove");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(TicTacToeErrors.InvalidMove);
     }
 
     [Test]
@@ -167,7 +167,7 @@ public sealed class TicTacToeProcessorTests
     {
         var act = () => _p.ApplyTurn(Fresh(), TurnAction.Move(J(new { row = 0, col = 0, note = "kept" })), X);
 
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidMove");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(TicTacToeErrors.InvalidMove);
     }
 
     [Test]
@@ -175,7 +175,7 @@ public sealed class TicTacToeProcessorTests
     {
         var act = () => _p.ApplyTurn(Fresh(), TurnAction.Move(J(new { row = 1 })), X);
 
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("TicTacToe.InvalidMove");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(TicTacToeErrors.InvalidMove);
     }
 
     [Test]
@@ -201,7 +201,7 @@ public sealed class TicTacToeProcessorTests
         var state = new GameState(Guid.CreateVersion7(), TicTacToeProcessor.GameTypeKey, [X, O], X, 0, EmptyJson.Object, EmptyJson.Object);
         var act = () => _p.ApplyTurn(state, Move(0, 0), X);
         act.Should().Throw<DomainException>()
-            .Which.Should().Match<DomainException>(e => e.ErrorCode == "TicTacToe.MissingConfig" && e.Kind == DomainErrorKind.Conflict,
+            .Which.Should().Match<DomainException>(e => e.ErrorCode == TicTacToeErrors.MissingConfig && e.Kind == DomainErrorKind.Conflict,
                 "a session whose stored config cannot be read is a state the game cannot be played from (409)");
     }
 }

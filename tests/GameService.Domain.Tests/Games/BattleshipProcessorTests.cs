@@ -71,7 +71,7 @@ public sealed class BattleshipProcessorTests
                     {
                         result = _p.ApplyTurn(state, TurnAction.Move(Shot(r, c)), mover);
                     }
-                    catch (DomainException ex) when (ex.ErrorCode == "Battleship.AlreadyShot")
+                    catch (DomainException ex) when (ex.ErrorCode == BattleshipErrors.AlreadyShot)
                     {
                         continue; // this cell is spent; try the next one
                     }
@@ -113,7 +113,7 @@ public sealed class BattleshipProcessorTests
         // Refused at creation, not stored to fail at the first setup.
         var act = () => _p.CreateConfig(J(new BattleshipConfig(size)), [A, B]);
 
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidConfig");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(BattleshipErrors.InvalidConfig);
     }
 
     [Test]
@@ -121,14 +121,14 @@ public sealed class BattleshipProcessorTests
     {
         var act = () => _p.CreateConfig(JsonSerializer.SerializeToElement(new { boardSize = "large" }), [A, B]);
 
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidConfig");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(BattleshipErrors.InvalidConfig);
     }
 
     [Test]
     public void ApplySetup_withoutAnObjectPayload_throws()
     {
         var act = () => _p.ApplySetup(State(EmptyJson.Object), default, A);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidSetup");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(BattleshipErrors.InvalidSetup);
     }
 
     [Test]
@@ -183,7 +183,7 @@ public sealed class BattleshipProcessorTests
         var next = state with { BoardState = hit.NewBoardState, CurrentTurnParticipantId = hit.NextTurnParticipantId };
 
         var act = () => _p.ApplyTurn(next, TurnAction.Move(Shot(5, 0)), A);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.AlreadyShot");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(BattleshipErrors.AlreadyShot);
     }
 
     [Test]
@@ -233,14 +233,14 @@ public sealed class BattleshipProcessorTests
     public void ApplySetup_wrongCounts_throws()
     {
         var act = () => _p.ApplySetup(State(EmptyJson.Object), Fleet([new CellCoord(0, 0)]), A);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.WrongFleet");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(BattleshipErrors.WrongFleet);
     }
 
     [Test]
     public void ApplySetup_overlappingShips_throws()
     {
         var act = () => _p.ApplySetup(State(EmptyJson.Object), Fleet([new CellCoord(0, 0)], [new CellCoord(0, 0)]), A);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().BeOneOf("Battleship.Overlap", "Battleship.Touching", "Battleship.WrongFleet");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().BeOneOf(BattleshipErrors.Overlap, BattleshipErrors.Touching, BattleshipErrors.WrongFleet);
     }
 
     [Test]
@@ -248,14 +248,14 @@ public sealed class BattleshipProcessorTests
     {
         // Two single-cell ships diagonally adjacent → touching.
         var act = () => _p.ApplySetup(State(EmptyJson.Object), Fleet([new CellCoord(0, 0)], [new CellCoord(1, 1)]), A);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().BeOneOf("Battleship.Touching", "Battleship.WrongFleet");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().BeOneOf(BattleshipErrors.Touching, BattleshipErrors.WrongFleet);
     }
 
     [Test]
     public void ApplySetup_outOfBounds_throws()
     {
         var act = () => _p.ApplySetup(State(EmptyJson.Object), Fleet([new CellCoord(99, 99)]), A);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.OutOfBounds");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(BattleshipErrors.OutOfBounds);
     }
 
     [Test]
@@ -265,7 +265,7 @@ public sealed class BattleshipProcessorTests
         var setup = J(new { ships = FleetOn(0).GetProperty("ships"), note = "kept" });
 
         var act = () => _p.ApplySetup(State(EmptyJson.Object), setup, A);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidSetup");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(BattleshipErrors.InvalidSetup);
     }
 
     [Test]
@@ -274,7 +274,7 @@ public sealed class BattleshipProcessorTests
         var setup = J(new { ships = ShipsOf(FleetOn(0), c => new { c.Row, c.Col, note = "kept" }) });
 
         var act = () => _p.ApplySetup(State(EmptyJson.Object), setup, A);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidSetup");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(BattleshipErrors.InvalidSetup);
     }
 
     [Test]
@@ -283,7 +283,7 @@ public sealed class BattleshipProcessorTests
         var setup = J(new { ships = ShipsOf(FleetOn(0), c => new { c.Row }) });
 
         var act = () => _p.ApplySetup(State(EmptyJson.Object), setup, A);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidSetup");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(BattleshipErrors.InvalidSetup);
     }
 
     [Test]
@@ -293,7 +293,7 @@ public sealed class BattleshipProcessorTests
         var state = SetupBoth(FleetOn(0), FleetOn(5));
 
         var act = () => _p.ApplyTurn(state, TurnAction.Move(J(new { row = 1, col = 1, note = "kept" })), A);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidMove");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(BattleshipErrors.InvalidMove);
     }
 
     [Test]
@@ -302,7 +302,7 @@ public sealed class BattleshipProcessorTests
         var state = SetupBoth(FleetOn(0), FleetOn(5));
 
         var act = () => _p.ApplyTurn(state, TurnAction.Move(J(new { col = 1 })), A);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Battleship.InvalidMove");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(BattleshipErrors.InvalidMove);
     }
 
     // The fleet's ships with each cell written as `cell` writes it — a shape off the setup contract.

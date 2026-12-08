@@ -32,11 +32,9 @@ public sealed class GameSessionConfiguration : IEntityTypeConfiguration<GameSess
             .HasConversion(JsonElementConversion.Converter, JsonElementConversion.Comparer);
         builder.Property(x => x.StartBoardState).IsRequired().HasColumnType("jsonb")
             .HasConversion(JsonElementConversion.Converter, JsonElementConversion.Comparer);
-        builder.Property(x => x.CreatedAtUtc).IsRequired();
         builder.Property(x => x.FinishedAtUtc);
         builder.Property(x => x.EndKind).HasConversion<string>().HasMaxLength(20);
         builder.Property(x => x.EndReason).HasMaxLength(100);
-        builder.Property(x => x.UpdatedAtUtc).IsRequired();
         builder.HasIndex(x => new { x.Status, x.Id }, StatusIndex).HasDatabaseName(StatusIndex);
         builder.HasIndex(x => new { x.GameType, x.Id }, GameTypeIndex).HasDatabaseName(GameTypeIndex);
         builder.HasIndex(x => new { x.FinishedAtUtc, x.Id }, FinishedIndex).HasDatabaseName(FinishedIndex);

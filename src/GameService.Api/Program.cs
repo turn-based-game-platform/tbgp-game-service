@@ -29,8 +29,15 @@ try
 
     builder.UsePlatformSerilog();
 
-    builder.Services.AddEndpointsApiExplorer();
-    builder.Services.AddPlatformOpenApi();
+    builder.Services.AddOpenApi(options => options.UsePlatformDocument(
+        "Game service",
+        "Game sessions on pluggable games: a player's own games in their view, their setup and turns; an admin's registry " +
+        "of every session, its history and the interventions — ending a game with a verdict, rolling it back.",
+        new Dictionary<string, string>
+        {
+            [GameEndpoints.Tag] = "A game's sessions: a player's own, each in that player's view, its setup and turns; every " +
+                "session for an admin, with its history and the admin's interventions."
+        }));
 
     // The one platform JSON policy for every channel here — HTTP, the bus, the Redis cache and the game
     // processors (which require it). A central override, if ever needed, goes here and nowhere else.
