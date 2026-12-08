@@ -7,12 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- **A game keeps its seats in turn order after a reload:** a session read from the database handed the game its players
-  in the order of their seats' keys, not their turn order, and the two keys of a session, made within one millisecond,
-  could sort either way — a reversi game reloaded so swapped its colours, Black's moves refused as White's. The seats
-  are now read in turn order wherever the order counts: what the game is handed, the views, the events and the answers.
+## [0.9.0] - 2026-12-08
 
 ### Changed
 
@@ -22,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the service always writes it (a null where there is no value). The JSON is the same.
 - **A battleship board is read once per shot:** the opponent's ship cells were gathered anew for every shot shown in a
   player's view, and twice for a shot; now once for each.
+
+### Fixed
+
+- **A game keeps its seats in turn order after a reload:** a session read from the database handed the game its players
+  in the order of their seats' keys, not their turn order, and the two keys of a session, made within one millisecond,
+  could sort either way — a reversi game reloaded so swapped its colours, Black's moves refused as White's. The seats
+  are now read in turn order wherever the order counts: what the game is handed, the views, the events and the answers.
 
 ### Dependencies
 
