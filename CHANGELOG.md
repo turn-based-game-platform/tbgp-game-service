@@ -25,10 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Dependencies
 
-- **Platform.Shared 1.39.0** (breaking), past 1.38.1: the service's spans and metrics go to the receiver its environment
-  names (`Telemetry:Endpoint`) — a request a trace of its steps: its outgoing calls, its database commands, the
-  messages it sends and consumes; a probe and a background poll none — and its metrics: the runtime's, the requests',
-  the database's, the bus's. Its own reference to OpenTelemetry's hosting package goes: the libraries bring it.
+- **Platform.Shared 1.39.1** (1.39.0 breaking), past 1.38.1: the service's spans and metrics go to the receiver its
+  environment names (`Telemetry:Endpoint`) — a request a trace of its steps: its outgoing calls, its database commands,
+  the messages it sends and consumes; a probe and a background poll none — and its metrics: the runtime's, the
+  requests', the database's, the bus's. Its own reference to OpenTelemetry's hosting package goes: the libraries bring
+  it. A client gone while the service answers it with an error is a closed request (499), no longer two Errors and a
+  request line "responded 500".
 - **TurnBasedGame.Contracts 1.4.0**, past 1.3.0: every event described; the events are the same.
 - **Platform.Shared 1.38.1** (1.37.0 breaking), past 1.36.0: the API document says what every route is and does — each
   operation named (`GetMySessions`, `MakeTurn`, …) and described from the service's own comments, under the tag
