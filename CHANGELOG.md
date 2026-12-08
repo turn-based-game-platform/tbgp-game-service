@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-08
+
+### Changed
+
+- **A session's answer names its values' types:** its status, origin and end, a seat's standing, and a status
+  transition's statuses and kind are the service's own enumerations in the API document, where they were strings — a
+  client's generated type lists their values; every member of a session, a seat, a turn and a transition is required, as
+  the service always writes it (a null where there is no value). The JSON is the same.
+- **A battleship board is read once per shot:** the opponent's ship cells were gathered anew for every shot shown in a
+  player's view, and twice for a shot; now once for each.
+
+### Fixed
+
+- **A game keeps its seats in turn order after a reload:** a session read from the database handed the game its players
+  in the order of their seats' keys, not their turn order, and the two keys of a session, made within one millisecond,
+  could sort either way — a reversi game reloaded so swapped its colours, Black's moves refused as White's. The seats
+  are now read in turn order wherever the order counts: what the game is handed, the views, the events and the answers.
+
+### Dependencies
+
+- **Platform.Shared 1.39.1** (1.39.0 breaking), past 1.38.1: the service's spans and metrics go to the receiver its
+  environment names (`Telemetry:Endpoint`) — a request a trace of its steps: its outgoing calls, its database commands,
+  the messages it sends and consumes; a probe and a background poll none — and its metrics: the runtime's, the
+  requests', the database's, the bus's. Its own reference to OpenTelemetry's hosting package goes: the libraries bring
+  it. A client gone while the service answers it with an error is a closed request (499), no longer two Errors and a
+  request line "responded 500".
+- **TurnBasedGame.Contracts 1.4.0**, past 1.3.0: every event described; the events are the same.
+- **Platform.Shared 1.38.1** (1.37.0 breaking), past 1.36.0: the API document says what every route is and does — each
+  operation named (`GetMySessions`, `MakeTurn`, …) and described from the service's own comments, under the tag
+  `Sessions`; each value of a route, a query and a body described, the lists' bounds stated; every record described,
+  member by member, an enumeration with its values; each refusal naming its codes — the session's (`GameSession.NotFound`,
+  `GameSession.NotYourTurn`, …), the games' rules (`TicTacToe.CellOccupied`, `Battleship.WrongFleet`, …) and the
+  platform's concurrent change (`General.ConcurrencyConflict`); who may call each — in the platform's one form, which its
+  test holds. Its page is Scalar at `/scalar/v1`, sending nothing outward, where it was Swagger UI at `/swagger`; a
+  readiness check's status is the platform's type — what `/ready` writes is the same.
+- **Platform.Shared 1.36.0**, past 1.35.0: the keys the service makes sort in the order it made them, within one
+  millisecond too, so "my games" and the admin registry, read by key, keep the order the games were created in; a
+  database failure no longer writes EF Core's own lines at Error — the host's line of the failure, with its stack, is
+  the one; the HTTP client factory writes from Warning, so fetching the identity provider's signing keys no longer
+  leaves its lines at Information.
+
 ## [0.8.0] - 2026-12-02
 
 ### Changed

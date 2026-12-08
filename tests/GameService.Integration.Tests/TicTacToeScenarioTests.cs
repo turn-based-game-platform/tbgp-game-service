@@ -101,11 +101,11 @@ public sealed class TicTacToeScenarioTests
         var dto = (await mediator.Send(new GetSessionQuery(sessionId, xPlayerId))).Value;
         TestLog.Assert("the game is Decided — X won, O lost — and the board shows the diagonal");
         dto.Should().NotBeNull();
-        dto!.Status.Should().Be("Finished");
+        dto!.Status.Should().Be(GameSessionStatus.Finished);
         dto.CurrentStepNumber.Should().Be(5);
-        dto.EndKind.Should().Be("Decided", "X won on the diagonal");
-        dto.Participants.Single(p => p.PlayerId == xPlayerId).Standing.Should().Be("Won");
-        dto.Participants.Single(p => p.PlayerId == oPlayerId).Standing.Should().Be("Lost");
+        dto.EndKind.Should().Be(GameEndKind.Decided, "X won on the diagonal");
+        dto.Participants.Single(p => p.PlayerId == xPlayerId).Standing.Should().Be(ParticipantStanding.Won);
+        dto.Participants.Single(p => p.PlayerId == oPlayerId).Standing.Should().Be(ParticipantStanding.Lost);
 
         // The board persisted as jsonb holds X's winning diagonal (row-major cells 0, 4, 8).
         var view = dto.BoardState.Deserialize<TicTacToeView>(_json)!;

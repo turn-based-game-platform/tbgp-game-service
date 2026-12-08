@@ -5,6 +5,7 @@ using MediatR;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Platform.Shared.Kernel.Paging;
+using Platform.Shared.Kernel.Primitives;
 using Platform.Shared.Security;
 using Platform.Shared.Web;
 using TurnBasedGame.GameService.Application.Commands.ForceFinish;
@@ -18,49 +19,76 @@ using TurnBasedGame.GameService.Application.Queries.GetSession;
 using TurnBasedGame.GameService.Application.Queries.GetSessionHistory;
 using TurnBasedGame.GameService.Domain.Entities;
 using TurnBasedGame.GameService.Domain.Games;
+using SessionErrors = TurnBasedGame.GameService.Domain.Errors.DomainErrors.GameSession;
 
 namespace TurnBasedGame.GameService.Api.Endpoints;
 
 public static class GameEndpoints
 {
-    // What a command on a session may be refused with beside the platform's own answers: a session that is not there (or
-    // not the caller's), a state that cannot take the command or a concurrent change of the session, and what the
-    // domain's or the game's rules refuse.
-    private static readonly int[] CommandRefusals =
-        [StatusCodes.Status404NotFound, StatusCodes.Status409Conflict, StatusCodes.Status422UnprocessableEntity];
+    /// <summary>The tag of a game's sessions in the API document.</summary>
+    public const string Tag = "Sessions";
+
+    // What the games' rules refuse in a move and in a setup, each game's own codes: a game added names its codes here.
+    // A refusal only a state the server itself wrote could give (a stored config it cannot read) is not a client's to
+    // meet, and a game without a setup is refused by the session's status before its rules are asked.
+    private static readonly string[] MoveRefusals =
+    [
+        StubErrors.InvalidAction,
+        TicTacToeErrors.InvalidAction, TicTacToeErrors.InvalidMove, TicTacToeErrors.OutOfBounds, TicTacToeErrors.CellOccupied,
+        BattleshipErrors.InvalidAction, BattleshipErrors.InvalidMove, BattleshipErrors.OutOfBounds, BattleshipErrors.AlreadyShot,
+        ReversiErrors.InvalidAction, ReversiErrors.InvalidMove, ReversiErrors.OutOfBounds, ReversiErrors.IllegalMove
+    ];
+
+    private static readonly string[] SetupRefusals =
+    [
+        BattleshipErrors.InvalidSetup, BattleshipErrors.InvalidShip, BattleshipErrors.OutOfBounds, BattleshipErrors.Overlap,
+        BattleshipErrors.Touching, BattleshipErrors.WrongFleet
+    ];
 
     public static IEndpointRouteBuilder MapGameEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/sessions").WithTags("Game");
+        var sessions = app.MapGroup("/sessions").WithTags(Tag).RequireAuthorization();
 
-        group.MapGet("/mine", GetMySessions).RequireAuthorization();
-        group.MapGet("/{id:guid}", GetSession).RequireAuthorization().ProducesProblem(StatusCodes.Status404NotFound);
-        group.MapPost("/{id:guid}/setup", SubmitSetup).RequireAuthorization().ProducesProblems(CommandRefusals);
-        group.MapPost("/{id:guid}/turns", MakeTurn).RequireAuthorization().ProducesProblems(CommandRefusals);
+        sessions.MapGet("/mine", GetMySessions).WithName(nameof(GetMySessions));
+        sessions.MapGet("/{id:guid}", GetSession).WithName(nameof(GetSession))
+            .ProducesError(StatusCodes.Status404NotFound, SessionErrors.NotFoundCode);
+        sessions.MapPost("/{id:guid}/setup", SubmitSetup).WithName(nameof(SubmitSetup))
+            .ProducesError(StatusCodes.Status404NotFound, SessionErrors.NotFoundCode)
+            .ProducesError(StatusCodes.Status409Conflict, SessionErrors.NotInSetupCode, PlatformErrorCodes.ConcurrencyConflict)
+            .ProducesError(StatusCodes.Status422UnprocessableEntity, SetupRefusals);
+        sessions.MapPost("/{id:guid}/turns", MakeTurn).WithName(nameof(MakeTurn))
+            .ProducesError(StatusCodes.Status404NotFound, SessionErrors.NotFoundCode)
+            .ProducesError(StatusCodes.Status409Conflict,
+                SessionErrors.NotInProgressCode, SessionErrors.NotYourTurnCode, PlatformErrorCodes.ConcurrencyConflict)
+            .ProducesError(StatusCodes.Status422UnprocessableEntity, MoveRefusals);
 
-        app.MapGet("/admin/sessions", GetAdminSessions).RequireAuthorization(PlatformPolicies.Admin);
-        app.MapGet("/admin/sessions/{id:guid}/history", GetSessionHistory).RequireAuthorization(PlatformPolicies.Admin)
-            .ProducesProblem(StatusCodes.Status404NotFound);
-        app.MapPost("/admin/sessions/{id:guid}/force-finish", ForceFinish).RequireAuthorization(PlatformPolicies.Admin)
-            .ProducesProblems(CommandRefusals);
-        app.MapPost("/admin/sessions/{id:guid}/rollback", Rollback).RequireAuthorization(PlatformPolicies.Admin)
-            .ProducesProblems(CommandRefusals);
+        var admin = app.MapGroup("/admin/sessions").WithTags(Tag).RequireAuthorization(PlatformPolicies.Admin);
+
+        admin.MapGet(string.Empty, GetAdminSessions).WithName(nameof(GetAdminSessions));
+        admin.MapGet("/{id:guid}/history", GetSessionHistory).WithName(nameof(GetSessionHistory))
+            .ProducesError(StatusCodes.Status404NotFound, SessionErrors.NotFoundCode);
+        admin.MapPost("/{id:guid}/force-finish", ForceFinish).WithName(nameof(ForceFinish))
+            .ProducesError(StatusCodes.Status404NotFound, SessionErrors.NotFoundCode)
+            .ProducesError(StatusCodes.Status409Conflict, SessionErrors.NotInProgressCode, PlatformErrorCodes.ConcurrencyConflict)
+            .ProducesError(StatusCodes.Status422UnprocessableEntity, SessionErrors.InvalidOutcomeCode);
+        admin.MapPost("/{id:guid}/rollback", Rollback).WithName(nameof(Rollback))
+            .ProducesError(StatusCodes.Status404NotFound, SessionErrors.NotFoundCode)
+            .ProducesError(StatusCodes.Status409Conflict, PlatformErrorCodes.ConcurrencyConflict)
+            .ProducesError(StatusCodes.Status422UnprocessableEntity, SessionErrors.InvalidTargetStepCode);
 
         return app;
     }
 
-    private static RouteHandlerBuilder ProducesProblems(this RouteHandlerBuilder route, int[] statuses)
-    {
-        foreach (var status in statuses)
-        {
-            route.ProducesProblem(status);
-        }
-
-        return route;
-    }
-
-    // A player's games: a cursor feed, newest first, each game in the caller's own view.
-    private static async Task<Ok<CursorPage<GameSessionDto>>> GetMySessions(
+    /// <summary>List the caller's games</summary>
+    /// <remarks>
+    /// The games the caller has a seat in, newest first: a feed read by its cursor, each game in the caller's own view —
+    /// what the game hides from a player is not in it.
+    /// </remarks>
+    /// <param name="sort">The order: <c>-id</c>, the default — the newest game first — or <c>id</c>.</param>
+    /// <param name="status">Only the games in this status; every status without it.</param>
+    /// <param name="gameType">Only the games of this kind (<c>tictactoe</c>, <c>battleship</c>, <c>reversi</c>,
+    /// <c>stub</c>); every kind without it.</param>
+    internal static async Task<Ok<CursorPage<GameSessionDto>>> GetMySessions(
         IMediator mediator, IUserContext userContext, CancellationToken ct,
         [FromQuery] int limit = ListLimits.DefaultLimit, [FromQuery] string? before = null, [FromQuery] string? after = null,
         [FromQuery] string? sort = null, [FromQuery] EnumName<GameSessionStatus>? status = null, [FromQuery] string? gameType = null)
@@ -69,14 +97,26 @@ public static class GameEndpoints
         return TypedResults.Ok(await mediator.Send(new GetMySessionsQuery(userContext.RequireUserId(), page, status?.Value, gameType), ct));
     }
 
-    private static async Task<Results<Ok<GameSessionDto>, ProblemHttpResult>> GetSession(
+    /// <summary>Read one of the caller's games</summary>
+    /// <remarks>
+    /// The game in the caller's own view. A game the caller has no seat in is answered as one that does not exist.
+    /// </remarks>
+    /// <param name="id">The game's id.</param>
+    internal static async Task<Results<Ok<GameSessionDto>, ProblemHttpResult>> GetSession(
         Guid id, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
         var result = await mediator.Send(new GetSessionQuery(id, userContext.RequireUserId()), ct);
         return result.ToResponse(http);
     }
 
-    private static async Task<Results<NoContent, ProblemHttpResult>> SubmitSetup(
+    /// <summary>Submit the caller's setup of a game</summary>
+    /// <remarks>
+    /// Only while the game is in its setup phase, which only a game that has one starts in; the game begins once every
+    /// player's setup is in. The game's rules refuse a setup they do not take.
+    /// </remarks>
+    /// <param name="id">The game's id.</param>
+    /// <param name="request">The caller's setup.</param>
+    internal static async Task<Results<NoContent, ProblemHttpResult>> SubmitSetup(
         Guid id, SubmitSetupRequest request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
         // A missing setup reaches the processor as Undefined, which rejects it with its own typed error (422).
@@ -84,7 +124,14 @@ public static class GameEndpoints
         return result.ToResponse(http);
     }
 
-    private static async Task<Results<NoContent, ProblemHttpResult>> MakeTurn(
+    /// <summary>Make a turn in a game</summary>
+    /// <remarks>
+    /// Only the player whose turn it is, while the game is in progress. The game's rules decide the move and whose turn
+    /// comes next, or end the game; every player is pushed their own view of the result.
+    /// </remarks>
+    /// <param name="id">The game's id.</param>
+    /// <param name="request">The turn.</param>
+    internal static async Task<Results<NoContent, ProblemHttpResult>> MakeTurn(
         Guid id, MakeTurnRequest request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
         var userId = userContext.RequireUserId();
@@ -102,8 +149,13 @@ public static class GameEndpoints
         return result.ToResponse(http);
     }
 
-    // The admin registry: every session, newest first unless another order is named.
-    private static async Task<Ok<PageResult<GameSessionDto>>> GetAdminSessions(
+    /// <summary>List every game session</summary>
+    /// <remarks>An admin's registry of every session, read by page, each with its raw state.</remarks>
+    /// <param name="status">Only the sessions in this status; every status without it.</param>
+    /// <param name="gameType">Only the sessions of this kind of game; every kind without it.</param>
+    /// <param name="sort">The order: <c>-id</c>, the default — the newest first — or <c>id</c>; <c>finishedAt</c> or
+    /// <c>-finishedAt</c> by when a game ended, a game not ended after every ended one.</param>
+    internal static async Task<Ok<PageResult<GameSessionDto>>> GetAdminSessions(
         IMediator mediator, CancellationToken ct,
         [FromQuery] EnumName<GameSessionStatus>? status = null, [FromQuery] string? gameType = null, [FromQuery] string? sort = null,
         [FromQuery] int page = 1, [FromQuery] int pageSize = ListLimits.DefaultPageSize)
@@ -112,8 +164,14 @@ public static class GameEndpoints
         return TypedResults.Ok(PageResult<GameSessionDto>.Create(result.Items, result.TotalItems, page, pageSize));
     }
 
-    // A session's history: its turns as a cursor feed by step, and its status transitions (few, and bounded).
-    private static async Task<Results<Ok<SessionHistoryDto>, ProblemHttpResult>> GetSessionHistory(
+    /// <summary>Read a game session's history</summary>
+    /// <remarks>
+    /// Its turns — a feed by step read by its cursor, a turn a rollback undid kept and marked — and its status
+    /// transitions, newest first, at most 100.
+    /// </remarks>
+    /// <param name="id">The session's id.</param>
+    /// <param name="sort">The order of the turns: <c>stepNumber</c>, the default, or <c>-stepNumber</c>.</param>
+    internal static async Task<Results<Ok<SessionHistoryDto>, ProblemHttpResult>> GetSessionHistory(
         Guid id, IMediator mediator, HttpContext http, CancellationToken ct,
         [FromQuery] int limit = ListLimits.DefaultLimit, [FromQuery] string? before = null, [FromQuery] string? after = null,
         [FromQuery] string? sort = null)
@@ -122,16 +180,29 @@ public static class GameEndpoints
         return result.ToResponse(http);
     }
 
-    private static async Task<Results<NoContent, ProblemHttpResult>> ForceFinish(
+    /// <summary>End a game with an admin's verdict</summary>
+    /// <remarks>
+    /// A game in progress ends at once: without a body, or with <c>Aborted</c>, it has no result; <c>Draw</c> and
+    /// <c>Decided</c> are the admin's verdict.
+    /// </remarks>
+    /// <param name="id">The session's id.</param>
+    /// <param name="request">The verdict; none ends the game without a result.</param>
+    internal static async Task<Results<NoContent, ProblemHttpResult>> ForceFinish(
         Guid id, ForceFinishRequest? request, IMediator mediator, IUserContext userContext, HttpContext http, CancellationToken ct)
     {
-        // No body ends the game without a result (aborted); a body carries the admin's verdict.
         var cmd = new ForceFinishCommand(id, userContext.RequireUserId(), request?.EndKind ?? GameEndKind.Aborted, request?.WinnerId);
         var result = await mediator.Send(cmd, ct);
         return result.ToResponse(http);
     }
 
-    private static async Task<Results<NoContent, ProblemHttpResult>> Rollback(
+    /// <summary>Roll a game back to an earlier step</summary>
+    /// <remarks>
+    /// The board and whose turn it is return to how they stood right after that step; the later turns stay in the
+    /// history, marked undone, and a game that had ended is in progress again. Every player is pushed their own view.
+    /// </remarks>
+    /// <param name="id">The session's id.</param>
+    /// <param name="request">The step to return to.</param>
+    internal static async Task<Results<NoContent, ProblemHttpResult>> Rollback(
         Guid id, RollbackRequest request, IMediator mediator, HttpContext http, CancellationToken ct)
     {
         var result = await mediator.Send(new RollbackCommand(id, request.TargetStepNumber), ct);
@@ -139,10 +210,15 @@ public static class GameEndpoints
     }
 }
 
-/// <summary>A turn: <c>Action</c> is EndTurn / Finish / Move; <c>Payload</c> is the game's move contract as a JSON object.</summary>
+/// <summary>A turn of a game.</summary>
+/// <param name="Action">What the turn does.</param>
+/// <param name="Payload">The move, in the game's own move contract, with <c>Move</c>; none with the other actions.</param>
 public sealed record MakeTurnRequest(TurnActionKind Action, JsonElement? Payload = null);
 
-/// <summary>What a turn does — typed, so the contract (and the OpenAPI schema the frontend is generated from) names the values.</summary>
+/// <summary>
+/// What a turn does: <c>Move</c> — a move of the game, in its contract; <c>EndTurn</c> — the turn passes on, where the game
+/// takes it; <c>Finish</c> — the player ends the game, where the game takes it.
+/// </summary>
 public enum TurnActionKind
 {
     EndTurn,
@@ -150,17 +226,17 @@ public enum TurnActionKind
     Move
 }
 
-/// <summary>A setup submission: <c>Setup</c> is the game's setup contract (e.g. the Battleship fleet) as a JSON object.</summary>
+/// <summary>A player's setup of a game.</summary>
+/// <param name="Setup">The setup, in the game's own setup contract (a Battleship fleet).</param>
 public sealed record SubmitSetupRequest(JsonElement? Setup);
 
-/// <summary>
-/// A rollback: the step whose position the game returns to — <see cref="GameSession.StartStepNumber"/> is the position
-/// play began from. The bound is the document's, for a client; the validator holds it.
-/// </summary>
+/// <summary>A rollback of a game.</summary>
+/// <param name="TargetStepNumber">The step whose position the game returns to: <c>0</c> is where play began, and the step is
+/// before the game's current one.</param>
 public sealed record RollbackRequest([property: Range(GameSession.StartStepNumber, int.MaxValue)] int TargetStepNumber);
 
-/// <summary>
-/// An admin's verdict on a game they end: <c>EndKind</c> Aborted (no result — also what an empty body means),
-/// Draw, or Decided with the <c>WinnerId</c> awarded the win.
-/// </summary>
+/// <summary>An admin's verdict on a game they end.</summary>
+/// <param name="EndKind">How the game ends: <c>Aborted</c> — no result, as no body means; <c>Draw</c>; or <c>Decided</c>,
+/// with <c>winnerId</c> awarded the win.</param>
+/// <param name="WinnerId">The participant awarded the win with <c>Decided</c>; none with the others.</param>
 public sealed record ForceFinishRequest(GameEndKind? EndKind = null, Guid? WinnerId = null);

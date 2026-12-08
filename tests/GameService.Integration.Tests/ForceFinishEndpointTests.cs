@@ -4,6 +4,7 @@ using System.Text.Json;
 using FluentAssertions;
 using NUnit.Framework;
 using Platform.Shared.Testing;
+using TurnBasedGame.GameService.Domain.Errors;
 
 namespace TurnBasedGame.GameService.Integration.Tests;
 
@@ -106,7 +107,7 @@ public sealed class ForceFinishEndpointTests : GameWebAppTestBase
         var response = await AsAdmin(Guid.CreateVersion7()).PostAsJsonAsync(
             $"/admin/sessions/{sessionId}/force-finish", new { endKind = "Decided", winnerId = Guid.CreateVersion7() });
 
-        await response.ShouldBeProblemAsync(HttpStatusCode.UnprocessableEntity, "GameSession.InvalidOutcome");
+        await response.ShouldBeProblemAsync(HttpStatusCode.UnprocessableEntity, DomainErrors.GameSession.InvalidOutcomeCode);
     }
 
     private async Task<(Guid SessionId, Guid Inviter, Guid Invitee)> GameInProgressAsync()

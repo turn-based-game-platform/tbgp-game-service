@@ -86,7 +86,7 @@ public sealed class ReversiProcessorTests
     {
         var act = () => _p.CreateConfig(J(new ReversiConfig(size)), [Black, White]);
 
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Reversi.InvalidConfig");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(ReversiErrors.InvalidConfig);
     }
 
     [Test]
@@ -94,7 +94,7 @@ public sealed class ReversiProcessorTests
     {
         var act = () => _p.CreateConfig(JsonSerializer.SerializeToElement(new { boardSize = "large" }), [Black, White]);
 
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Reversi.InvalidConfig");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(ReversiErrors.InvalidConfig);
     }
 
     [Test]
@@ -128,14 +128,14 @@ public sealed class ReversiProcessorTests
     public void IllegalMove_thatFlipsNothing_throws()
     {
         var act = () => _p.ApplyTurn(Fresh(8), Move(0, 0), Black);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Reversi.IllegalMove");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(ReversiErrors.IllegalMove);
     }
 
     [Test]
     public void Move_withoutAnObjectPayload_throws()
     {
         var act = () => _p.ApplyTurn(Fresh(8), TurnAction.Move(null), Black);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Reversi.InvalidMove");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(ReversiErrors.InvalidMove);
     }
 
     [Test]
@@ -143,14 +143,14 @@ public sealed class ReversiProcessorTests
     {
         // (2,3) is a legal opening move for Black; only the extra field is wrong.
         var act = () => _p.ApplyTurn(Fresh(8), TurnAction.Move(J(new { row = 2, col = 3, note = "kept" })), Black);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Reversi.InvalidMove");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(ReversiErrors.InvalidMove);
     }
 
     [Test]
     public void Move_missingACoordinate_throws_ratherThanTakingZero()
     {
         var act = () => _p.ApplyTurn(Fresh(8), TurnAction.Move(J(new { row = 2 })), Black);
-        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be("Reversi.InvalidMove");
+        act.Should().Throw<DomainException>().Which.ErrorCode.Should().Be(ReversiErrors.InvalidMove);
     }
 
     [Test]

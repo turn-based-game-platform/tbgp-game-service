@@ -9,6 +9,7 @@ using NUnit.Framework;
 using Platform.Shared.Kernel.Serialization;
 using Platform.Shared.Testing;
 using TurnBasedGame.GameService.Application.Logging;
+using TurnBasedGame.GameService.Domain.Errors;
 using TurnBasedGame.GameService.Domain.Games;
 
 namespace TurnBasedGame.GameService.Integration.Tests;
@@ -107,7 +108,7 @@ public sealed class GameBusinessLogTests : GameWebAppTestBase
         using var client = AsPlayer(bob); // it is the other player's turn
         var response = await client.PostAsJsonAsync($"/sessions/{session.Id}/turns", new { action = "Finish" });
 
-        await response.ShouldBeProblemAsync(HttpStatusCode.Conflict, "GameSession.NotYourTurn");
+        await response.ShouldBeProblemAsync(HttpStatusCode.Conflict, DomainErrors.GameSession.NotYourTurnCode);
         Lines(nameof(GameLog.GameEnded), session.Id).Should().BeEmpty();
     }
 

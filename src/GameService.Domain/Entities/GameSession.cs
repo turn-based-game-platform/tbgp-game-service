@@ -21,6 +21,8 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     /// <summary>The step a game stands at before its first turn — the earliest a rollback reaches.</summary>
     public const int StartStepNumber = 0;
 
+    // In the order they were added or loaded — the database returns them by key. Where the order counts, read
+    // Participants.
     private readonly List<GameSessionPlayer> _participants = [];
     private readonly List<TurnHistory> _turnHistory = [];
     private readonly List<SessionStateHistory> _stateHistory = [];
@@ -52,7 +54,11 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
     public DateTime UpdatedAtUtc { get; set; }
     public string? UpdatedBy { get; set; }
 
-    public IReadOnlyCollection<GameSessionPlayer> Participants => _participants.AsReadOnly();
+    /// <summary>
+    /// The seats in turn order — the first plays first. A game reads its players in this order (Reversi's first plays
+    /// Black), so it is the same however the seats were loaded.
+    /// </summary>
+    public IReadOnlyList<GameSessionPlayer> Participants => [.. _participants.OrderBy(p => p.TurnOrder)];
     public IReadOnlyCollection<TurnHistory> TurnHistory => _turnHistory.AsReadOnly();
     public IReadOnlyCollection<SessionStateHistory> StateHistory => _stateHistory.AsReadOnly();
 
@@ -123,7 +129,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
 
         AddDomainEvent(new GameSessionStartedDomainEvent(
             Id, GameType, OriginType.ToString(), OriginId,
-            _participants.Select(p => p.PlayerId).ToList(),
+            Participants.Select(p => p.PlayerId).ToList(),
             CurrentTurnParticipantId.Value,
             ViewsFor(processor, CurrentTurnParticipantId.Value)));
     }
@@ -161,7 +167,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
 
         if (result.IsFinished)
         {
-            ApplyOutcome(result.Outcome ?? GameOutcome.Aborted(_participants.Select(p => p.PlayerId)));
+            ApplyOutcome(result.Outcome ?? GameOutcome.Aborted(Participants.Select(p => p.PlayerId)));
             FinishInternal(playerId, SessionTransitionType.Normal, nowUtc);
         }
         else
@@ -242,7 +248,7 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
             return DomainErrors.GameSession.InvalidOutcome(Id);
         }
 
-        ApplyOutcome(outcome ?? GameOutcome.Aborted(_participants.Select(p => p.PlayerId), AdminEndReasons.ForceFinish));
+        ApplyOutcome(outcome ?? GameOutcome.Aborted(Participants.Select(p => p.PlayerId), AdminEndReasons.ForceFinish));
         FinishInternal(adminId, SessionTransitionType.ForceFinished, nowUtc);
         return Result.Success();
     }
@@ -357,25 +363,25 @@ public sealed class GameSession : AggregateRoot<Guid>, IStatefulEntity, IAuditab
             Id,
             EndKind ?? GameEndKind.Aborted,
             EndReason,
-            _participants.Select(p => new ParticipantResult(p.PlayerId, p.Standing, p.Rank, p.Score)).ToList()));
+            Participants.Select(p => new ParticipantResult(p.PlayerId, p.Standing, p.Rank, p.Score)).ToList()));
     }
 
     /// <summary>A processor's refusal as an error of the same code, parameters and kind (its kind is the answer).</summary>
     private static Error ProcessorRefusal(DomainException refusal)
         => new(refusal.ErrorCode, refusal.Message, refusal.Parameters, refusal.Kind);
 
-    /// <summary>Builds the state snapshot handed to the processor.</summary>
+    /// <summary>Builds the state snapshot handed to the processor, its players in turn order.</summary>
     private GameState BuildState(Guid currentTurn)
-        => new(Id, GameType, _participants.Select(p => p.PlayerId).ToList(), currentTurn, CurrentStepNumber, BoardState, ConfigJson);
+        => new(Id, GameType, Participants.Select(p => p.PlayerId).ToList(), currentTurn, CurrentStepNumber, BoardState, ConfigJson);
 
     /// <summary>Each participant's own view of the current state — the anti-cheat projection pushed to them.</summary>
     private List<ParticipantView> ViewsFor(IGameProcessor processor, Guid currentTurn)
     {
         var state = BuildState(currentTurn);
-        return _participants.Select(p => new ParticipantView(p.PlayerId, processor.GetPlayerView(state, p.PlayerId))).ToList();
+        return state.ParticipantIds.Select(id => new ParticipantView(id, processor.GetPlayerView(state, id))).ToList();
     }
 
-    private Guid FirstInTurnOrder() => _participants.OrderBy(p => p.TurnOrder).First().PlayerId;
+    private Guid FirstInTurnOrder() => Participants[0].PlayerId;
 
     public bool HasParticipant(Guid playerId) => _participants.Any(p => p.PlayerId == playerId);
 }
